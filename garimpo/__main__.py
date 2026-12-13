@@ -43,6 +43,12 @@ PAUSA_BLOQUEIO_MIN = 5        # 1º bloqueio (403/429): pausa a loja 5 min, depo
 
 
 def load_config(path: str) -> tuple[dict, list[Product]]:
+    if not os.path.isfile(path):
+        sys.exit(
+            f"Config não encontrado em {path}.\n"
+            "Crie o seu a partir do exemplo:  cp config.example.yaml config.yaml\n"
+            "(se aparecer uma PASTA config.yaml, apague com `rmdir config.yaml` e copie de novo)"
+        )
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     produtos = [Product(key=k, **v) for k, v in (cfg.get("produtos") or {}).items()]

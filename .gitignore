@@ -1,5 +1,5 @@
 .env
+config.yaml
 data/
-config.local.yaml
 __pycache__/
 *.pyc

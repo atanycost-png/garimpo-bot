@@ -1,0 +1,56 @@
+# Copie este arquivo para config.yaml e coloque os produtos que você quer monitorar:
+#   cp config.example.yaml config.yaml
+# O config.yaml é só seu: ele não vai para o git.
+
+geral:
+  intervalo_minutos: 3      # tempo entre rodadas. Mínimo 1 (trava no código). Menos que 2-3 aumenta o risco de bloqueio
+  paginas: 2                # páginas de busca por termo
+  alertar_teto: true        # false = só avisa quando bater o ALVO
+  resumo_diario: "21:00"    # resumo no Telegram todo dia nesse horário (apague a linha para desligar)
+
+  # Alvo e teto automáticos: com pelo menos `auto_min_dias` dias de histórico,
+  # o Garimpo usa os MENORES preços de cada dia dos últimos `auto_dias` dias:
+  #   alvo = p25 (os 25% dias mais baratos)   teto = mediana
+  # Antes disso, usa os valores manuais de cada produto.
+  auto_dias: 30
+  auto_min_dias: 14
+
+# Preços: "parcelado" = cartão sem juros; "avista" = PIX.
+# Alvo = bom negócio (alerta 🔥). Teto = preço máximo aceitável (alerta ✅).
+#
+# Lojas disponíveis: kabum, pichau
+#
+# Campos de cada produto:
+#   nome:      nome que aparece nos alertas
+#   buscas:    termos de busca por loja (pega todos os modelos que passarem nos filtros)
+#   codigos:   códigos de produtos específicos (KaBuM: o número em kabum.com.br/produto/<código>)
+#   incluir:   expressões regulares que o nome do produto PRECISA ter (todas)
+#   excluir:   expressões regulares que descartam o produto (qualquer uma)
+#   vendedores: "todos" (loja + parceiros do marketplace) ou "oficial" (só a própria loja)
+#   vendedores_bloqueados: trechos de nomes de vendedores para ignorar
+#   aceitar_openbox: true -> inclui produtos open box (abertos/vitrine)
+#   auto: false -> nunca calcula automático, usa sempre os valores manuais
+#   alvo_parcelado / teto_parcelado / alvo_avista / teto_avista: limites manuais
+#
+# Dica: use `python -m garimpo testar <loja> "termo"` para ver os nomes que a loja
+# devolve e montar o incluir/excluir.
+
+produtos:
+  ssd-nvme-1tb:
+    nome: SSD NVMe 1 TB
+    buscas:
+      kabum: ["ssd nvme 1tb"]
+      pichau: ["ssd nvme 1tb"]
+    incluir: ['^ssd', 'nvme', '1\s*tb']
+    excluir: ['kit', 'notebook', 'externo']
+    vendedores: todos
+    alvo_parcelado: 350
+    teto_parcelado: 450
+
+  # exemplo-por-codigo:
+  #   nome: Produto específico
+  #   codigos:
+  #     kabum: [123456]
+  #   incluir: ['.']
+  #   alvo_parcelado: 100
+  #   teto_parcelado: 120
