@@ -6,6 +6,7 @@ Uso:
   python -m garimpo stats [dias]   # mín / p25 / mediana dos menores preços diários
   python -m garimpo resumo         # manda o resumo do dia no Telegram agora
   python -m garimpo test-telegram  # manda uma mensagem de teste
+  python -m garimpo testar <loja> "<termo>"  # mostra tudo que a loja devolve (sem filtros)
 """
 from __future__ import annotations
 
@@ -191,6 +192,8 @@ class Garimpo:
         ]
         if o.promo:
             linhas.append(f"⚡ Oferta: {html.escape(o.promo)}")
+        if o.openbox:
+            linhas.append("📦 <b>Open box</b> (produto aberto/vitrine)")
         if recorde:
             linhas.append("📉 Menor preço já registrado pelo Garimpo!")
         linhas.append(self._linha_limites(lim))
@@ -286,6 +289,15 @@ def main(argv: list[str]) -> None:
         g.print_stats(int(argv[2]) if len(argv) > 2 else 30)
     elif cmd == "resumo":
         g.enviar_resumo()
+    elif cmd == "testar":
+        if len(argv) < 4 or argv[2] not in STORES:
+            print(f"Uso: python -m garimpo testar <{'|'.join(STORES)}> \"termo\"")
+            sys.exit(1)
+        ofertas = STORES[argv[2]].fetch(g.session, argv[3], max_pages=1)
+        for o in sorted(ofertas, key=lambda o: o.price_parcelado):
+            flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
+            print(f"{brl(o.price_parcelado):>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
+        print(f"\n{len(ofertas)} ofertas (parcelado | à vista | vendedor | nome)")
     elif cmd == "test-telegram":
         ok = g.tg.send("⛏️ Garimpo conectado!")
         print("✅ Mensagem enviada ao Telegram." if ok else "❌ Não foi possível enviar. Veja o erro acima.")

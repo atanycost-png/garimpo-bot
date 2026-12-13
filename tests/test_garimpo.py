@@ -275,3 +275,80 @@ class TestGarimpo(unittest.TestCase):
         self.assertEqual(len(self.enviadas), 1)
         self.assertIn("Resumo do Garimpo", self.enviadas[0])
         self.assertIn("Menor hoje", self.enviadas[0])
+
+
+# ---------------------------------------------------------------- Pichau
+from garimpo.stores import pichau  # noqa: E402
+
+
+def pichau_produto(id_, nome, avista, parcelado, estoque="IN_STOCK", especial=None, openbox=0):
+    return {
+        "id": id_, "sku": f"SKU{id_}", "url_key": f"produto-{id_}", "name": nome,
+        "is_openbox": openbox, "stock_status": estoque, "special_price": especial,
+        "pichau_prices": {"avista": avista, "avista_discount": 15, "avista_method": "PIX",
+                          "final_price": parcelado, "max_installments": 12,
+                          "__typename": "PichauPrices"},
+        "__typename": "SimpleProduct",
+    }
+
+
+def pichau_html(produtos, total_paginas=18):
+    # imita o "flight" do Next.js: registros "<id>:<json>" por linha, em vários pushes
+    registro = {"products": {"items": produtos, "total_count": 625,
+                             "page_info": {"total_pages": total_paginas, "current_page": 1}}}
+    flight = '0:["$","html",null,{}]\n1a:T42,texto qualquer\n5:' + json.dumps(registro) + "\n"
+    meio = len(flight) // 2  # o JSON pode vir quebrado entre dois pushes
+    partes = [flight[:meio], flight[meio:]]
+    scripts = "".join(f"<script>self.__next_f.push([1,{json.dumps(p)}])</script>" for p in partes)
+    return f"<html><body>{scripts}</body></html>"
+
+
+PICHAU_ITENS = [
+    pichau_produto(63286, "Placa de Video Zotac GeForce RTX 5060 Ti Twin Edge OC White, 16GB, GDDR7, 128-bit",
+                   5699.99, 6705.87, especial=6705.87),
+    pichau_produto(64690, "Placa de Video Palit GeForce RTX 5060 Ti Infinity 3, 16GB, GDDR7, 128-bit",
+                   5799.99, 6823.52),
+    pichau_produto(59446, "Placa de Video Palit GeForce RTX 5060 Ti White OC, 8GB, GDDR7, 128-bit",
+                   3999.99, 4705.87),
+    pichau_produto(1, "Placa de Video Teste RTX 5060 Ti, 16GB, GDDR7", 4000, 4700, openbox=1),
+    pichau_produto(2, "Placa de Video Outra RTX 5060 Ti, 16GB, GDDR7", 4100, 4800, estoque="OUT_OF_STOCK"),
+    pichau_produto(57313, "PC Gamer Pichau Fobos III, Intel i7-12700KF, GeForce RTX 5060 Ti 16GB",
+                   13398.98, 15763.51),
+]
+
+
+class TestPichau(unittest.TestCase):
+    def setUp(self):
+        self.ofertas, self.paginas = pichau.parse_search_html(pichau_html(PICHAU_ITENS))
+        self.por_codigo = {o.code: o for o in self.ofertas}
+
+    def test_le_produtos_e_paginas(self):
+        self.assertEqual(len(self.ofertas), len(PICHAU_ITENS))
+        self.assertEqual(self.paginas, 18)
+
+    def test_precos(self):
+        o = self.por_codigo["63286"]
+        self.assertEqual((o.price_avista, o.price_parcelado), (5699.99, 6705.87))
+        self.assertEqual(o.url, "https://www.pichau.com.br/produto-63286")
+        self.assertEqual(o.promo, "promoção")
+        self.assertTrue(o.official and o.available)
+
+    def test_estoque_e_openbox(self):
+        self.assertFalse(self.por_codigo["2"].available)
+        self.assertTrue(self.por_codigo["1"].openbox)
+
+    def test_filtros(self):
+        p = Product(key="rtx", nome="RTX", incluir=[r"^placa de v[ií]deo", r"5060\s*ti", r"16\s*g"],
+                    excluir=[r"\b8\s*gb\b", "pc gamer"])
+        aceitos = {o.code for o in self.ofertas if p.matches(o)}
+        self.assertEqual(aceitos, {"63286", "64690"})  # sem 8GB, open box, esgotado e PC
+        p.aceitar_openbox = True
+        self.assertIn("1", {o.code for o in self.ofertas if p.matches(o)})
+
+    def test_pagina_bloqueada(self):
+        with self.assertRaises(ValueError):
+            pichau.parse_search_html("<html>Just a moment...</html>")
+
+    def test_url_busca(self):
+        self.assertEqual(pichau.search_url("rtx 5060 ti", 2),
+                         "https://www.pichau.com.br/search?q=rtx+5060+ti&page=2")

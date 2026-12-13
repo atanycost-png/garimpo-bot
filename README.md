@@ -9,7 +9,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 
-**Lojas:** KaBuM ✅. Próximas: Pichau, Terabyte, Magalu...
+**Lojas:** KaBuM ✅ · Pichau ✅ · próximas: Terabyte, Magalu...
 
 ## Instalação
 
@@ -55,7 +55,10 @@ docker compose logs -f garimpo                             # acompanhar as rodad
 docker compose run --rm garimpo python -m garimpo once      # rodada manual
 docker compose run --rm garimpo python -m garimpo stats 30  # estatísticas e limites em uso
 docker compose run --rm garimpo python -m garimpo resumo    # manda o resumo agora
+docker compose run --rm garimpo python -m garimpo testar pichau "rtx 5060 ti"  # o que a loja devolve, sem filtros
 ```
+
+O `testar` é útil para montar os filtros (`incluir`/`excluir`) de um produto novo e para ver se uma loja está bloqueando o seu servidor.
 
 ## Alvo e teto automáticos
 
@@ -80,6 +83,7 @@ produtos:
     excluir: ['pc gamer']            # se casar com QUALQUER uma, descarta
     vendedores: todos                # ou "oficial"
     vendedores_bloqueados: []
+    aceitar_openbox: false           # true = inclui produtos abertos/vitrine
     alvo_parcelado: 1000
     teto_parcelado: 1200
 ```

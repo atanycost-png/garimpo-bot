@@ -16,6 +16,7 @@ class Offer:
     price_parcelado: float  # cartão, parcelado sem juros
     available: bool
     promo: str | None = None
+    openbox: bool = False   # produto aberto / vitrine
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Product:
     excluir: list[str] = field(default_factory=list)  # regex proibidas (qualquer)
     vendedores: str = "todos"             # "todos" ou "oficial" (só a própria loja)
     vendedores_bloqueados: list[str] = field(default_factory=list)
+    aceitar_openbox: bool = False         # open box costuma ser mais barato, mas é produto aberto
     so_loja_oficial: bool | None = None   # compatibilidade com configs antigos
     auto: bool = True                     # calcula alvo/teto pelo histórico quando houver dados
     teto_parcelado: float | None = None
@@ -58,6 +60,8 @@ class Product:
         if not offer.available:
             return False
         if self.vendedores == "oficial" and not offer.official:
+            return False
+        if offer.openbox and not self.aceitar_openbox:
             return False
         seller = offer.seller.lower()
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
