@@ -1,6 +1,6 @@
 # ⛏️ Garimpo
 
-Monitor de preços pessoal para peças de PC. Roda em Docker no homelab, guarda o histórico em SQLite e avisa no **Telegram** quando um produto chega a um bom preço.
+Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servidor Linux (um mini PC, um Raspberry Pi, uma VPS), guarda o histórico em SQLite e avisa no **Telegram** quando um produto chega a um bom preço.
 
 - 🔎 Busca os produtos por termo ou por código, com filtros por regex. Assim, PC montado, versão de 8 GB e item esgotado não entram.
 - 💳 Guarda o preço **à vista (PIX)** e o **parcelado sem juros**, e considera as ofertas relâmpago.
@@ -11,7 +11,9 @@ Monitor de preços pessoal para peças de PC. Roda em Docker no homelab, guarda 
 
 **Lojas:** KaBuM ✅. Próximas: Pichau, Terabyte, Magalu...
 
-## Instalação (Debian + Docker)
+## Instalação
+
+Pré-requisitos: Linux com Docker e Docker Compose, e um bot do Telegram (veja abaixo).
 
 ```bash
 git clone https://github.com/atanycost-png/garimpo-bot.git
@@ -32,7 +34,7 @@ git pull
 docker compose up -d --build
 ```
 
-O `config.yaml` faz parte do repositório. Se você mudar algo nele no NUC, o `git pull` pode reclamar de conflito. Para ajustar só no NUC sem conflito, faça assim:
+O `config.yaml` faz parte do repositório. Se você mudar algo nele no seu servidor, o `git pull` pode reclamar de conflito. Para ter uma configuração só sua, sem conflito, faça assim:
 
 ```bash
 cp config.yaml config.local.yaml
