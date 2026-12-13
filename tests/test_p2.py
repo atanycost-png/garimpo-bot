@@ -59,7 +59,30 @@ class P2(unittest.TestCase):
                              ["https://www.kabum.com.br/produto/123", "https://powertecgaming.com.br/ssd-adata"])
         self.assertEqual([(o.store, o.code, o.price_avista) for o in itens],
                          [("kabum", "123", 500), ("powertec", "100", 579)])
-        for url in ["http://localhost/", "https://powertecgaming.com.br@evil.com/ssd",
+        for url in ["http://localhost/", "https://powert...m.br@evil.com/ssd",
                     "https://www.kabum.com.br/busca/ssd", "https://powertecgaming.com.br/../x"]:
             with self.assertRaises(ValueError):
                 Product("x", "x", [], urls=[url])
+    def test_diagnostico_amazon(self):
+        cases = [
+            ("<title>Robot Check</title>", "bloqueado", "verificação"),
+            ('<div data-component-type="s-search-result" data-asin="B012345678"><h2>GPU</h2></div>',
+             "erro", "sem preço"),
+            ("<html>conteúdo inesperado</html>", "erro", "sem cards"),
+        ]
+        for html, estado, motivo in cases:
+            with self.subTest(html=html):
+                self.g.pausada_ate.clear()
+                p = Product("teste", "Teste", [], buscas={"amazon": ["GPU"]})
+                with patch.object(self.g.session, "get", return_value=Mock(text=html, status_code=200)):
+                    self.g.coletar(p)
+                row, = self.g.db.saude()
+                self.assertEqual(row["estado"], estado)
+                self.assertIn(motivo, row["motivo"])
+                self.assertIn("HTTP 200", row["motivo"])
+                self.assertNotIn("amazon", self.g.lojas_ok)
+
+    def test_vazio_amazon(self):
+        session = Mock()
+        session.get.return_value.text = "<h2>Nenhum resultado para produto</h2>"
+        self.assertEqual(get_store("amazon").fetch(session, "produto"), [])

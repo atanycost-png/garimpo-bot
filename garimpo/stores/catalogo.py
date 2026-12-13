@@ -48,6 +48,10 @@ def magento_prices(card):
     return pix or regular, regular
 
 
+class ErroCatalogo(ValueError):
+    """Diagnóstico seguro para persistência: nunca inclui HTML, cookies ou URL."""
+
+
 class Catalogo:
     def __init__(self, key, label, host, path, cards):
         self.key = key
@@ -70,6 +74,11 @@ class Catalogo:
             response.raise_for_status()
             soup = BeautifulSoup(response.text, "html.parser")
             cards = soup.select(self.cards)
+            if self.key == "amazon":
+                status = getattr(response, "status_code", 200)
+                if (re.search(r"robot check|verificação|captcha|just a moment", text(soup.title), re.I)
+                        or soup.select_one('form[action*="validateCaptcha"], #captchacharacters')):
+                    raise ErroCatalogo(f"Amazon: página bloqueada por verificação (HTTP {status})")
             if not cards and re.search(r"nenhum resultado|não encontramos resultados|"
                                        r"não retornou resultados|não há anúncios|nenhum produto encontrado",
                                        text(soup), re.I):
@@ -80,6 +89,9 @@ class Catalogo:
                 "fora de estoque" in text(card).lower() for card in cards
             )
             if not items and not sold_out:
+                if self.key == "amazon":
+                    detalhe = f"{len(cards)} cards sem preço ou identificação válida" if cards else "sem cards reconhecidos"
+                    raise ErroCatalogo(f"Amazon: {detalhe} (HTTP {status})")
                 raise ValueError(f"{self.label}: página bloqueada ou layout mudou")
             before = len(offers)
             offers.update((o.code, o) for o in items)

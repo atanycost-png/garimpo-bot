@@ -25,6 +25,7 @@ import yaml
 from .db import DB
 from .models import Limits, Offer, Product, level
 from .stores import STORES, get_store
+from .stores.catalogo import ErroCatalogo
 from .telegram import Telegram, brl
 
 log = logging.getLogger("garimpo")
@@ -172,6 +173,8 @@ class Garimpo:
             if erro is not None:
                 codigo = getattr(getattr(erro, "response", None), "status_code", None)
                 motivo = f"HTTP {codigo}" if codigo else type(erro).__name__
+                if isinstance(erro, ErroCatalogo):
+                    motivo = str(erro)
                 estado = "bloqueado" if is_block(erro) else "erro"
                 if loja in self.lojas_ok:
                     estado = "parcial"
