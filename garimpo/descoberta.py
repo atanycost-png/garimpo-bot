@@ -1,15 +1,38 @@
 """Descoberta manual em agregadores. Não produz Offer nem alimenta o monitor."""
+import argparse
 import json
 import math
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import requests
 from bs4 import BeautifulSoup
 
+from .models import Product, gpu_identidade, gpu_matches
+from .telegram import brl
+
+
+@dataclass(frozen=True)
+class Candidato:
+    loja: str
+    fonte: str
+    codigo: str
+    titulo: str
+    preco: float
+    link: str
+    publicado: datetime | None = None
+    cupom: str = ""
+
+    def linha(self):
+        data = f" | publicação: {self.publicado.isoformat(timespec='minutes')}" if self.publicado else ""
+        cupom = f" | cupom anunciado: {self.cupom}" if self.cupom else ""
+        return f"{brl(self.preco)} | {self.loja} via {self.fonte} | {self.titulo}{data}{cupom} | {self.link}"
+
 
 PROMOBIT = {
+    "magalu": ("magazine-luiza", "magazineluiza.com.br"),
     "terabyte": ("terabyteshop", "terabyteshop.com.br"),
     "pichau": ("pichau", "pichau.com.br"),
     "mercadolivre": ("mercado-livre", "mercadolivre.com.br"),
@@ -31,7 +54,7 @@ def _resultados(resp, caminho):
     return hits
 
 
-def magalu(termo: str, headers: dict) -> list[tuple[float, str, str]]:
+def magalu(termo: str, headers: dict) -> list[Candidato]:
     resp = requests.get("https://www.zoom.com.br/search", params={"q": termo, "page": 1},
                         headers=headers, timeout=30)
     hits = _resultados(resp, ("initialReduxState", "hits", "hits"))
@@ -47,8 +70,9 @@ def magalu(termo: str, headers: dict) -> list[tuple[float, str, str]]:
             continue
         if type(preco) not in (int, float) or not math.isfinite(preco) or preco <= 0:
             continue
-        candidatos[codigo] = (preco, " ".join(nome.split()), f"https://www.zoom.com.br/lead?oid={codigo}")
-    return sorted(candidatos.values())
+        candidatos[codigo] = Candidato("magalu", "Zoom", codigo, " ".join(nome.split()), preco,
+                                       f"https://www.zoom.com.br/lead?oid={codigo}")
+    return list(candidatos.values())
 
 
 def _normalizar(texto):
@@ -56,7 +80,7 @@ def _normalizar(texto):
     return "".join(c for c in base if c.isalnum())
 
 
-def promobit(loja: str, termo: str, headers: dict) -> list[tuple[float, str, str]]:
+def promobit(loja: str, termo: str, headers: dict) -> list[Candidato]:
     slug, dominio = PROMOBIT[loja]
     busca = _normalizar(termo)
     if not busca:
@@ -89,8 +113,85 @@ def promobit(loja: str, termo: str, headers: dict) -> list[tuple[float, str, str
             continue
         if not re.fullmatch(r"[0-9]+", codigo) or not isinstance(caminho, str) or not re.fullmatch(r"[a-z0-9-]+", caminho):
             continue
-        cupom = item.get("offerCoupon")
-        detalhe = f" | cupom anunciado: {cupom}" if cupom else ""
-        nome = f"{titulo} | publicação: {data.isoformat(timespec='minutes')}{detalhe}"
-        candidatos[codigo] = (valor, " ".join(nome.split()), f"https://www.promobit.com.br/oferta/{caminho}/")
-    return sorted(candidatos.values())
+        cupom = " ".join(str(item.get("offerCoupon") or "").split())
+        candidatos[codigo] = Candidato(loja, "Promobit", codigo, " ".join(titulo.split()), valor,
+                                       f"https://www.promobit.com.br/oferta/{caminho}/", data, cupom)
+    return list(candidatos.values())
+
+
+_USADO = re.compile(r"\b(open[ -]?box|recondicionad[oa]|usad[oa]|vitrine)\b", re.I)
+# Famílias de códigos de fabricante observadas nos títulos, não IDs de publicação.
+_PART_NUMBER = re.compile(
+    r"\b(?:90YV[A-Z0-9]{4}-[A-Z0-9]{6}|ZT-[A-Z0-9]{6,12}-[A-Z0-9]{3,5}|"
+    r"912-V\d{3}-\d{3}|GV-[A-Z0-9]{5,20}-\d{1,2}GD)\b(?![-/][A-Z0-9])", re.I
+)
+
+
+def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
+    """Une a apresentação do produto, nunca apaga ofertas de vendedores desconhecidos."""
+    grupos = {}
+    vistas = set()
+    for item in sorted(itens, key=lambda c: c.preco):
+        origem = (item.loja, item.fonte, item.codigo)
+        if origem in vistas:
+            continue
+        vistas.add(origem)
+        chave = origem
+        identidade = gpu_identidade(item.titulo)
+        codigos = set(_PART_NUMBER.findall(item.titulo.upper()))
+        if identidade and len(codigos) == 1 and not _USADO.search(item.titulo):
+            chave = (item.loja, identidade, codigos.pop())
+        grupos.setdefault(chave, []).append(item)
+    return list(grupos.values())
+
+
+def executar(args: list[str], headers: dict) -> None:
+    parser = argparse.ArgumentParser(prog="python -m garimpo descobrir")
+    parser.add_argument("loja", choices=["todas", *PROMOBIT])
+    parser.add_argument("termo")
+    parser.add_argument("--gpu", help="modelo da placa, por exemplo RTX 5060 Ti")
+    parser.add_argument("--vram", type=int, help="capacidade em GB; requer --gpu")
+    opt = parser.parse_args(args)
+    termo = opt.termo.strip()
+    if not _normalizar(termo):
+        parser.error("informe um termo de busca")
+    try:
+        filtro = Product("descoberta", termo, [], gpu=opt.gpu, vram_gb=opt.vram)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    consultas = []
+    if opt.loja in ("magalu", "todas"):
+        consultas.append(("Zoom", "magalu"))
+    for loja in PROMOBIT:
+        if opt.loja == "todas" or (loja != "magalu" and opt.loja == loja):
+            consultas.append(("Promobit", loja))
+
+    itens = []
+    erros = []
+    for fonte, loja in consultas:
+        try:
+            lote = magalu(termo, headers) if fonte == "Zoom" else promobit(loja, termo, headers)
+        except (ValueError, requests.RequestException) as exc:
+            erros.append(f"{fonte} / {loja}: {exc}")
+            continue
+        if filtro.gpu:
+            lote = [c for c in lote if gpu_matches(c.titulo, filtro.gpu, filtro.vram_gb)
+                    and not _USADO.search(c.titulo)]
+        print(f"{fonte} / {loja}: {len(lote)} após filtros")
+        itens.extend(lote)
+    if len(erros) == len(consultas):
+        raise SystemExit("Consulta não concluída: " + "; ".join(erros))
+    if erros:
+        print("Resultado parcial: " + "; ".join(erros))
+    print("Primeira página. Preço, vendedor e estoque não confirmados na loja. Sem histórico ou alertas.")
+    if opt.loja in ("magalu", "todas"):
+        print("Zoom: data de atualização do preço não confirmada.")
+    if opt.loja != "magalu":
+        print("Promobit: publicações de até 96 h. Busca vazia não confirma falta de estoque.")
+    grupos = agrupar(itens)
+    for grupo in grupos:
+        if len(grupo) > 1:
+            print(f"Mesmo modelo e código de peça ({len(grupo)} anúncios):")
+        for item in grupo:
+            print(("  " if len(grupo) > 1 else "") + item.linha())
+    print(f"Candidatos: {sum(map(len, grupos))} | Grupos: {len(grupos)}")

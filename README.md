@@ -190,6 +190,7 @@ docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/test
 ## P3 experimental: descoberta manual
 
 ```sh
+python -m garimpo descobrir todas "rtx 5060 ti" --gpu "RTX 5060 Ti" --vram 16
 python -m garimpo descobrir magalu "rtx 5060 ti"
 python -m garimpo descobrir terabyte "memoria"
 python -m garimpo descobrir pichau "radeon"
@@ -199,4 +200,10 @@ python -m garimpo descobrir mercadolivre "smart tv"
 - **Magalu via Zoom:** primeira página de busca. Apenas anúncios atribuídos à Magazine Luiza, sem marcação de marketplace. A data de atualização não está confirmada.
 - **Terabyte, Pichau e Mercado Livre via Promobit:** primeira página de promoções de cada loja, não o catálogo. O termo é filtrado localmente, ignorando acentos, espaços e pontuação. Só entram publicações com até 96 horas, data válida, domínio correspondente, preço positivo do tipo NORMAL e status APPROVED, RECENTS ou TOP_OFFER. A data é de publicação, não de verificação do preço. Cupons são exibidos sem aplicar descontos extras.
 
-O comando não carrega `config.yaml`, não abre o banco e não envia Telegram. Não usa o filtro de VRAM. Elimina repetições por ID da oferta na mesma fonte, não por produto entre lojas. Confirme preço, vendedor, estoque e condições de pagamento na loja. Busca vazia não significa esgotamento. Esses agregadores não são fontes de monitoramento automático em `buscas`.
+`todas` consulta o Zoom e o Promobit para a Magalu e o Promobit para as outras três lojas. Para manter a compatibilidade, `magalu` sozinho consulta apenas o Zoom. Se alguma consulta falhar, o comando indica resultado parcial e mantém os resultados das outras. Se todas falharem, sai com erro.
+
+`--gpu` aplica o filtro de modelo ao título e exclui anúncios identificados como usados, recondicionados, vitrine ou open box. `--vram` requer `--gpu` e capacidade explícita em GB. O termo de busca continua obrigatório. Sem essas opções, a consulta não exige GPU ou capacidade.
+
+**Repetições:** a mesma publicação aparece uma vez por fonte, loja e ID. Para comparar fontes, anúncios da mesma loja com chip, memória e código de fabricante reconhecido coincidentes aparecem juntos. A identificação de códigos é conservadora (alguns padrões ASUS, Zotac, MSI e Gigabyte). Não presume vendedor idêntico: mantém os links, preços e cupons distintos. Sem código confiável, títulos parecidos ficam separados. Os grupos só valem para a execução atual.
+
+O comando não carrega `config.yaml`, não abre o banco e não envia Telegram. Confirme preço, vendedor, estoque e condições de pagamento na loja. Busca vazia não significa esgotamento. Esses agregadores não são fontes de monitoramento automático em `buscas`.

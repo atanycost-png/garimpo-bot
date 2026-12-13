@@ -381,24 +381,8 @@ def main(argv: list[str]) -> None:
     )
     cmd = argv[1] if len(argv) > 1 else "run"
     if cmd == "descobrir":
-        from .descoberta import PROMOBIT, magalu, promobit
-        lojas = ["magalu", *PROMOBIT]
-        if len(argv) != 4 or argv[2] not in lojas or not argv[3].strip():
-            sys.exit(f'Uso: python -m garimpo descobrir <{"|".join(lojas)}> "termo"')
-        loja, termo = argv[2], argv[3].strip()
-        fonte = "Zoom" if loja == "magalu" else "Promobit"
-        try:
-            itens = magalu(termo, HEADERS) if loja == "magalu" else promobit(loja, termo, HEADERS)
-        except (ValueError, requests.RequestException) as exc:
-            sys.exit(f"{fonte}: consulta não concluída: {exc}")
-        print(f"{loja} via {fonte} | preço anunciado, vendedor e estoque não confirmados na loja")
-        if loja in PROMOBIT:
-            print("Publicações de até 96 h. Busca vazia não confirma falta de estoque.")
-        else:
-            print("Data de atualização do preço não confirmada pelo Zoom.")
-        for preco, nome, link in itens:
-            print(f"{brl(preco)} | {nome} | {link}")
-        print(f"Candidatos na primeira página: {len(itens)}. Sem histórico ou alertas.")
+        from .descoberta import executar
+        executar(argv[2:], HEADERS)
         return
     g = Garimpo(
         os.environ.get("CONFIG", "config.yaml"),

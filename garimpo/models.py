@@ -45,6 +45,16 @@ def _chip(text: str) -> str:
     return re.sub(r"[ -]", "", text.lower())
 
 
+def gpu_identidade(title: str) -> tuple[str, int] | None:
+    """Assinatura conservadora: só identifica uma GPU com capacidade explícita."""
+    chips = {_chip(x) for x in _GPU.findall(title)}
+    sizes = {int(x) for x in _MEMORIA.findall(title)}
+    if len(chips) != 1 or len(sizes) != 1:
+        return None
+    chip, size = chips.pop(), sizes.pop()
+    return (chip, size) if gpu_matches(title, chip, size) else None
+
+
 def gpu_matches(title: str, gpu: str, vram: int | None) -> bool:
     if _SISTEMA.search(title) or {_chip(x) for x in _GPU.findall(title)} != {_chip(gpu)}:
         return False
