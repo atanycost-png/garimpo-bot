@@ -1,0 +1,13 @@
+services:
+  garimpo:
+    build: .
+    container_name: garimpo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - TZ=America/Sao_Paulo
+      - CONFIG=/app/config.yaml
+      - DB_PATH=/app/data/garimpo.db
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data

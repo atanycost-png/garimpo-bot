@@ -1,0 +1,53 @@
+geral:
+  intervalo_minutos: 3      # tempo entre rodadas. Mínimo 1 (trava no código). Menos que 2-3 aumenta o risco de bloqueio
+  paginas: 2                # páginas de busca por termo (até 100 produtos cada)
+  alertar_teto: true        # false = só avisa quando bater o ALVO
+  resumo_diario: "21:00"    # resumo no Telegram todo dia nesse horário (apague a linha para desligar)
+
+  # Alvo e teto automáticos: com pelo menos `auto_min_dias` dias de histórico,
+  # o Garimpo usa os MENORES preços de cada dia dos últimos `auto_dias` dias:
+  #   alvo = p25 (os 25% dias mais baratos)   teto = mediana
+  # Antes disso, usa os valores manuais de cada produto.
+  auto_dias: 30
+  auto_min_dias: 14
+
+# Preços: "parcelado" = cartão sem juros (10x na KaBuM); "avista" = PIX.
+# Alvo = bom negócio (alerta 🔥). Teto = preço máximo aceitável (alerta ✅).
+#
+# Cada produto pode usar:
+#   buscas:  termos de busca por loja (pega todos os modelos que passarem nos filtros)
+#   codigos: códigos de produtos específicos (o número em kabum.com.br/produto/<código>)
+#   vendedores: "todos" (loja + parceiros do marketplace) ou "oficial" (só a própria loja)
+#   vendedores_bloqueados: trechos de nomes de vendedores para ignorar
+#   auto: false  -> nunca calcula automático, usa sempre os valores manuais
+
+produtos:
+  rtx-5060-ti-16gb:
+    nome: RTX 5060 Ti 16 GB
+    buscas:
+      kabum: ["rtx 5060 ti 16gb"]
+    incluir: ['^placa de v[ií]deo', '5060\s*ti', '16\s*g']
+    excluir: ['\b8\s*gb\b', 'pc gamer', 'workstation', 'computador']
+    vendedores: todos
+    vendedores_bloqueados: []
+    alvo_parcelado: 5800
+    teto_parcelado: 6235
+
+  ryzen-7-5700x3d:
+    nome: Ryzen 7 5700X3D
+    buscas:
+      kabum: ["ryzen 7 5700x3d"]   # hoje a KaBuM não vende; fica vigiando se voltar
+    incluir: ['^processador', '5700\s*x3d']
+    excluir: ['kit', 'pc gamer', 'placa[- ]m[ãa]e']
+    vendedores: todos
+    alvo_parcelado: 1950
+    teto_parcelado: 2100
+
+  peerless-assassin-120:
+    nome: Thermalright Peerless Assassin 120
+    codigos:
+      kabum: [636077]   # Peerless Assassin 120 Black (a busca da KaBuM não lista esse item)
+    incluir: ['peerless assassin 120']
+    vendedores: todos
+    alvo_parcelado: 320
+    teto_parcelado: 380

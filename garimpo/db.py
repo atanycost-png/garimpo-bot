@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import sqlite3
+import statistics
+import time
+
+from .models import Offer
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS observacoes (
+    ts              INTEGER NOT NULL,
+    dia             TEXT    NOT NULL,           -- AAAA-MM-DD (horário local)
+    produto         TEXT    NOT NULL,           -- chave do config.yaml
+    loja            TEXT    NOT NULL,
+    codigo          TEXT    NOT NULL,
+    nome            TEXT    NOT NULL,
+    vendedor        TEXT,
+    preco_avista    REAL    NOT NULL,
+    preco_parcelado REAL    NOT NULL,
+    url             TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_obs_prod_dia ON observacoes(produto, dia);
+
+CREATE TABLE IF NOT EXISTS meta (
+    chave TEXT PRIMARY KEY,
+    valor TEXT
+);
+
+CREATE TABLE IF NOT EXISTS alertas (
+    produto  TEXT NOT NULL,
+    loja     TEXT NOT NULL,
+    codigo   TEXT NOT NULL,
+    nivel    TEXT NOT NULL,
+    preco    REAL NOT NULL,
+    ts       INTEGER NOT NULL,
+    PRIMARY KEY (produto, loja, codigo, nivel)
+);
+"""
+
+
+class DB:
+    def __init__(self, path: str):
+        self.conn = sqlite3.connect(path)
+        self.conn.executescript(SCHEMA)
+
+    def save(self, produto: str, offers: list[Offer], ts: float | None = None) -> None:
+        ts = int(ts or time.time())
+        dia = time.strftime("%Y-%m-%d", time.localtime(ts))
+        self.conn.executemany(
+            "INSERT INTO observacoes VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [
+                (ts, dia, produto, o.store, o.code, o.name, o.seller,
+                 o.price_avista, o.price_parcelado, o.url)
+                for o in offers
+            ],
+        )
+        self.conn.commit()
+
+    def last_alert(self, produto: str, o: Offer, nivel: str) -> float | None:
+        row = self.conn.execute(
+            "SELECT preco FROM alertas WHERE produto=? AND loja=? AND codigo=? AND nivel=?",
+            (produto, o.store, o.code, nivel),
+        ).fetchone()
+        return row[0] if row else None
+
+    def mark_alert(self, produto: str, o: Offer, nivel: str, preco: float) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO alertas VALUES (?,?,?,?,?,?)",
+            (produto, o.store, o.code, nivel, preco, int(time.time())),
+        )
+        self.conn.commit()
+
+    def get_meta(self, chave: str) -> str | None:
+        row = self.conn.execute("SELECT valor FROM meta WHERE chave=?", (chave,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, chave: str, valor: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (chave, valor))
+        self.conn.commit()
+
+    def min_ever(self, produto: str, campo: str = "preco_parcelado") -> float | None:
+        row = self.conn.execute(
+            f"SELECT MIN({campo}) FROM observacoes WHERE produto=?", (produto,)
+        ).fetchone()
+        return row[0]
+
+    def best_on(self, produto: str, dia: str) -> dict | None:
+        row = self.conn.execute(
+            """SELECT loja, nome, vendedor, preco_avista, preco_parcelado, url
+               FROM observacoes WHERE produto=? AND dia=?
+               ORDER BY preco_parcelado LIMIT 1""",
+            (produto, dia),
+        ).fetchone()
+        if not row:
+            return None
+        keys = ("loja", "nome", "vendedor", "preco_avista", "preco_parcelado", "url")
+        return dict(zip(keys, row))
+
+    def stats(self, produto: str, dias: int = 30) -> dict | None:
+        """Mediana e percentil 25 dos MENORES preços de cada dia."""
+        desde = time.strftime("%Y-%m-%d", time.localtime(time.time() - dias * 86400))
+        rows = self.conn.execute(
+            """SELECT dia, MIN(preco_avista), MIN(preco_parcelado)
+               FROM observacoes WHERE produto=? AND dia>=?
+               GROUP BY dia ORDER BY dia""",
+            (produto, desde),
+        ).fetchall()
+        if not rows:
+            return None
+        avista = [r[1] for r in rows]
+        parcelado = [r[2] for r in rows]
+
+        def p25(v):
+            return statistics.quantiles(v, n=4)[0] if len(v) >= 2 else v[0]
+
+        return {
+            "dias_com_dados": len(rows),
+            "avista": {"min": min(avista), "p25": p25(avista), "mediana": statistics.median(avista)},
+            "parcelado": {"min": min(parcelado), "p25": p25(parcelado), "mediana": statistics.median(parcelado)},
+        }
