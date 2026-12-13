@@ -1,4 +1,4 @@
-from . import itxgamer, kabum, patoloco, pichau
+from . import fgtec, itxgamer, kabum, patoloco, pichau
 from .dooca import DoocaStore
 from .fbits import FbitsStore
 from .linx import LinxStore
@@ -14,6 +14,7 @@ STORES = {
     "inpower": LinxStore("inpower", "https://www.inpower.com.br", "Inpower"),
     "microgem": FbitsStore("microgem", "https://www.microgem.com.br", "Microgem"),
     "guerradigital": NuvemshopStore("guerradigital", "https://www.guerradigital.com.br", "Guerra Digital"),
+    "fgtec": fgtec,
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
     "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),

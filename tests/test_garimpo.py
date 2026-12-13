@@ -768,3 +768,44 @@ class TestGuerraDigital(unittest.TestCase):
         loja = nuvemshop.NuvemshopStore("guerradigital", "https://www.guerradigital.com.br")
         self.assertEqual(loja.search_url("rtx 5060", 2),
                          "https://www.guerradigital.com.br/search/page/2/?q=rtx+5060")
+
+
+# ------------------------------------------------------------------ FGTEC
+from garimpo.stores import fgtec  # noqa: E402
+
+
+def fgtec_card(pid, nome, slug, pix, regular):
+    return (
+        '<form class="item product product-item product_addtocart_form m2c-showcase-card" action="/checkout/cart/add/">'
+        f'<h3 class="product-item-name"><a class="product-item-link" href="https://www.fgtec.com.br/{slug}.html">{nome}</a></h3>'
+        f'<div class="mage2-installments" data-mage2-installments-product-id="{pid}" data-mage2-installments-price="{regular.replace(".", "").replace(",", ".")}">'
+        '<div class="m2c-classic-pix-lockup"><p><span>Valor no Pix</span></p>'
+        f'<p><span class="m2c-classic-pix-price">R$ {pix}</span><span>no Pix</span></p>'
+        f'<p class="m2c-classic-regular-price">R$ {regular}</p></div>'
+        '<div class="payment-installments">12x de R$ 624,17</div></div></form>'
+    )
+
+
+FGTEC_HTML = (
+    '<html><body><form action="https://www.fgtec.com.br/catalogsearch/result/"><input name="q"></form>'
+    '<p class="toolbar-amount">22 itens</p>'
+    + fgtec_card(6577, "Placa de VÍ­deo Asus Prime GeForce RTX 5060 Ti OC 16GB GDDR7",
+                 "placa-asus-prime-5060-ti-16gb", "6.366,50", "7.490,00")
+    + '</body></html>'
+)
+
+
+class TestFgtec(unittest.TestCase):
+    def test_parse(self):
+        ofertas = fgtec.parse_search_html(FGTEC_HTML)
+        self.assertEqual(len(ofertas), 1)
+        o = ofertas[0]
+        self.assertEqual(o.code, "6577")
+        self.assertEqual((o.price_avista, o.price_parcelado), (6366.50, 7490.00))
+        self.assertEqual(o.name, "Placa de VÍdeo Asus Prime GeForce RTX 5060 Ti OC 16GB GDDR7")  # sem o hífen invisível
+        self.assertEqual(o.url, "https://www.fgtec.com.br/placa-asus-prime-5060-ti-16gb.html")
+        self.assertTrue(o.available)
+
+    def test_url(self):
+        self.assertEqual(fgtec.search_url("rtx 5060", 2),
+                         "https://www.fgtec.com.br/catalogsearch/result/?q=rtx+5060&p=2")
