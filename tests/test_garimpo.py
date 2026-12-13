@@ -721,3 +721,50 @@ class TestMicrogem(unittest.TestCase):
     def test_url(self):
         loja = fbits.FbitsStore("microgem", "https://www.microgem.com.br")
         self.assertEqual(loja.search_url("rtx 5060", 2), "https://www.microgem.com.br/busca?busca=rtx+5060&pagina=2")
+
+
+# ---------------------------------------------------------- Guerra Digital
+from garimpo.stores import nuvemshop  # noqa: E402
+
+
+def nuvem_item(pid, nome, slug, preco, pix, stock, disponivel=True):
+    variantes = json.dumps([{"product_id": pid, "price_number": preco, "available": disponivel,
+                             "price_with_payment_discount_short": pix, "stock": stock,
+                             "has_promotional_price": False}]).replace('"', "&quot;")
+    return (
+        f'<div class="js-item-product item item-product" data-product-id="{pid}">'
+        f'<div class="js-product-container" data-variants="{variantes}">'
+        f'<a class="item-link" href="https://www.guerradigital.com.br/produtos/{slug}/" title="{nome[:20]}">'
+        f'<div class="js-item-name item-name">{nome}</div></a></div></div>'
+    )
+
+
+GUERRA_HTML = (
+    '<html><body><form action="/search/"><input name="q"></form>'
+    + nuvem_item(387631830, "ASUS PRIME-RTX 5060 TI O16G NVIDIA GeForce, 16GB GDDR7, 128-bit",
+                 "asus-prime-rtx-5060-ti-o16g", 6799, "R$5.779,15", 4)
+    + nuvem_item(368478348, "PCYES NVIDIA GeForce RTX 5060 Ti, 16GB, GDDR7", "pcyes-5060-ti",
+                 5999, "R$5.099,15", 0, disponivel=False)
+    + '</body></html>'
+)
+
+
+class TestGuerraDigital(unittest.TestCase):
+    def setUp(self):
+        self.ofertas = {o.code: o for o in nuvemshop.parse_search_html(
+            GUERRA_HTML, "guerradigital", "https://www.guerradigital.com.br", "Guerra Digital")}
+
+    def test_precos(self):
+        o = self.ofertas["387631830"]
+        self.assertEqual((o.price_avista, o.price_parcelado), (5779.15, 6799.0))
+        self.assertEqual(o.url, "https://www.guerradigital.com.br/produtos/asus-prime-rtx-5060-ti-o16g/")
+        self.assertEqual(o.name, "ASUS PRIME-RTX 5060 TI O16G NVIDIA GeForce, 16GB GDDR7, 128-bit")
+        self.assertTrue(o.available)
+
+    def test_esgotado(self):
+        self.assertFalse(self.ofertas["368478348"].available)
+
+    def test_url(self):
+        loja = nuvemshop.NuvemshopStore("guerradigital", "https://www.guerradigital.com.br")
+        self.assertEqual(loja.search_url("rtx 5060", 2),
+                         "https://www.guerradigital.com.br/search/page/2/?q=rtx+5060")

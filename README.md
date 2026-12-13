@@ -20,6 +20,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 | ITX Gamer | página de busca |
 | Inpower | página de busca (plataforma Linx Commerce) |
 | Microgem | página de busca (plataforma Fbits/Wake) |
+| Guerra Digital | página de busca (plataforma Nuvemshop) |
 | Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
 | Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
 

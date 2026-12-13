@@ -2,6 +2,7 @@ from . import itxgamer, kabum, patoloco, pichau
 from .dooca import DoocaStore
 from .fbits import FbitsStore
 from .linx import LinxStore
+from .nuvemshop import NuvemshopStore
 from .vtex import VtexStore
 
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
@@ -12,6 +13,7 @@ STORES = {
     "itxgamer": itxgamer,
     "inpower": LinxStore("inpower", "https://www.inpower.com.br", "Inpower"),
     "microgem": FbitsStore("microgem", "https://www.microgem.com.br", "Microgem"),
+    "guerradigital": NuvemshopStore("guerradigital", "https://www.guerradigital.com.br", "Guerra Digital"),
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
     "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),
