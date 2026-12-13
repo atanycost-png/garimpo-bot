@@ -133,7 +133,7 @@ class DB:
         if not rows:
             return None
         avista = [r[1] for r in rows]
-        parcelado = [r[2] for r in rows if r[2] is not None] or avista
+        parcelado = [r[2] for r in rows if r[2] is not None]
 
         def p25(v):
             # "inclusive": o resultado fica sempre entre o menor e o maior valor
@@ -143,5 +143,7 @@ class DB:
         return {
             "dias_com_dados": len(rows),
             "avista": {"min": min(avista), "p25": p25(avista), "mediana": statistics.median(avista)},
-            "parcelado": {"min": min(parcelado), "p25": p25(parcelado), "mediana": statistics.median(parcelado)},
+            "parcelado": {"min": min(parcelado), "p25": p25(parcelado), "mediana": statistics.median(parcelado)}
+                         if parcelado else None,
+            "dias_parcelado": len(parcelado),
         }

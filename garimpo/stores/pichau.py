@@ -67,6 +67,9 @@ def parse_search_html(html: str) -> tuple[list[Offer], int]:
     for rec in _flight_records(html):
         _walk(rec, products, meta)
 
+    if not products and not meta:
+        raise ValueError("Pichau: busca sem dados (página bloqueada ou layout mudou)")
+
     offers: dict[str, Offer] = {}
     for p in products:
         prices = p.get("pichau_prices") or {}
@@ -84,6 +87,7 @@ def parse_search_html(html: str) -> tuple[list[Offer], int]:
             official=True,
             price_avista=avista or parcelado,
             price_parcelado=parcelado or avista,
+            so_pix=not parcelado,
             available=p.get("stock_status") == "IN_STOCK",
             promo="promoção" if p.get("special_price") else None,
             openbox=bool(p.get("is_openbox")),

@@ -27,6 +27,12 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 | FGTEC | página de busca (Magento 2) |
 | Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
 | Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
+| Powertec Gaming (`powertec`) | busca Magento, desconto PIX calculado pelos dados do produto |
+| Amazon Brasil (`amazon`) | busca por termo, identifica o produto pelo ASIN |
+
+Para ativar, descomente as chaves em `buscas` no `config.example.yaml` antes de copiar para `config.yaml`. Teste primeiro com `python -m garimpo testar powertec "ssd nvme"`. As buscas podem retornar 403 ou pedir verificação de conta, especialmente em servidores. Não é necessário fornecer credenciais.
+
+Sem preço parcelado confirmado, o bot compara o preço anunciado apenas com `alvo_avista` e `teto_avista`. Confira a forma de pagamento na loja. Nos marketplaces, `vendedores: oficial` exclui anúncios sem confirmação de venda pela própria plataforma. O filtro de vendedores bloqueados só consegue identificar nomes exibidos na busca.
 
 ## Instalação
 

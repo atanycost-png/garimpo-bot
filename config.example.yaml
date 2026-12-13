@@ -31,7 +31,9 @@ geral:
 #   guerradigital       -> Guerra Digital
 #   fgtec               -> FGTEC
 #   vtex:dominio.com.br -> qualquer outra loja na plataforma VTEX (ex.: "vtex:www.minhaloja.com.br")
-#   pichau              -> Pichau (costuma bloquear servidores com erro 403)
+#   pichau              -> Pichau (pode retornar 403 em servidores)
+#   powertec            -> Powertec Gaming
+#   amazon              -> Amazon Brasil (à vista)
 #
 # Campos de cada produto:
 #   nome:      nome que aparece nos alertas
@@ -54,9 +56,15 @@ produtos:
     buscas:
       kabum: ["ssd nvme 1tb"]
       waz: ["ssd nvme 1tb"]
+      # Descomente as lojas desejadas e configure os limites à vista abaixo.
+      # pichau: ["ssd nvme 1tb"]
+      # powertec: ["ssd nvme 1tb"]
+      # amazon: ["ssd nvme 1tb"]
     incluir: ['^ssd', 'nvme', '1\s*tb']
     excluir: ['kit', 'notebook', 'externo']
     vendedores: todos
+    # alvo_avista: 310
+    # teto_avista: 400
     alvo_parcelado: 350
     teto_parcelado: 450
 
