@@ -216,9 +216,9 @@ python -m garimpo radar listar
 python -m garimpo radar historico
 ```
 
-`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. Não roda com `once` nem `run`. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A tabela de eventos não tem limpeza automática nesta versão.
+`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. A consulta manual não envia mensagens. `once` roda apenas o monitor direto. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A tabela de eventos não tem limpeza automática nesta versão.
 
-O identificador é fonte + loja + ID de publicação, independente do termo usado. O agrupamento por modelo é apenas visual. A primeira leitura é `nova`; uma `repetida` só atualiza os dados e o contador. Alterações de preço anunciado em centavos (`queda`/`alta`) e mudanças de `cupom` geram um evento, combinados se simultâneos. Não há desconto calculado nem confirmação de preço na loja. O campo `notificado_em` fica nulo; não há envio no radar.
+O identificador é fonte + loja + ID de publicação, independente do termo usado. O agrupamento por modelo é apenas visual. A primeira leitura é `nova`; uma `repetida` só atualiza os dados e o contador. Alterações de preço anunciado em centavos (`queda`/`alta`) e mudanças de `cupom` geram um evento, combinados se simultâneos. Não há desconto calculado nem confirmação de preço na loja. Só o radar automático pode preencher `notificado_em`.
 
 O radar só marca `encerrada` quando o Promobit sinaliza `FINISHED` para um ID conhecido na página consultada. Se o ID voltar entre as ofertas elegíveis, gera `reaberta`. A ausência na página ou uma falha de rede não significa encerramento. `listar` mostra `desatualizada` após 24 horas sem observação e `fora da janela` após 96 horas da publicação no Promobit. São avisos de idade, não eventos de estoque.
 
@@ -229,3 +229,17 @@ docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/test
 ```
 
 O teste usa banco temporário, consulta todas as fontes e repete a busca da Magalu via Zoom. Se os anúncios não mudarem, a segunda leitura não gera novos eventos. Os resultados dependem da disponibilidade das fontes.
+
+## Radar automático no mesmo bot (opcional)
+
+Copie a seção `radar` de `config.example.yaml` para a raiz do `config.yaml`. Ajuste `buscas` e teste com `python -m garimpo radar simular`, mesmo com `ativo: false`. A simulação consulta fontes reais com banco descartável e exibe prévias de ofertas novas sem chamar o Telegram. Em Docker, para testar o exemplo sem substituir seu config:
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T -v "$PWD/config.example.yaml:/app/exemplo.yaml:ro" -e CONFIG=/app/exemplo.yaml garimpo python -m garimpo radar simular
+```
+
+Para ativar, use `radar.ativo: true` e reinicie `run`. O radar usa uma thread no mesmo processo, espera `intervalo_minutos` após cada rodada e compartilha `TELEGRAM_TOKEN`. Por padrão envia para `TELEGRAM_CHAT_ID`; para outro chat em que o bot possa publicar, defina `TELEGRAM_RADAR_CHAT_ID` no `.env`. Não rode duas instâncias sobre o mesmo banco.
+
+Cada busca aceita `termo`, `loja` (padrão `todas`), `gpu` e `vram_gb` opcionais. Usa as mesmas fontes de `descobrir`. A primeira consulta bem-sucedida por fonte, loja, termo e filtros é silenciosa, inclusive se vier vazia; reiniciar não reinicia essa referência. O histórico é compartilhado com o radar manual, mas não com as estatísticas de preços diretos.
+
+Por padrão alerta novas publicações e reaberturas, quedas de pelo menos 3% sobre a leitura anterior e cupons adicionados ou alterados. Alta isolada e remoção de cupom não alertam. Falhas de envio permitem nova tentativa se a publicação reaparecer sem mudança; um evento posterior invalida o anterior. Se o Telegram aceitar uma mensagem mas a conexão cair antes da confirmação, pode haver repetição.

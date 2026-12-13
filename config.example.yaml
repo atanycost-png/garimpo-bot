@@ -86,3 +86,19 @@ produtos:
   #   nome: Corsair Nautilus 360
   #   urls: ["https://www.kabum.com.br/produto/688182"]
   #   incluir: ["nautilus"]
+
+# Opcional: mesmo bot, sem alterar o histórico de preços das lojas.
+radar:
+  ativo: false
+  intervalo_minutos: 15
+  avisar_primeira_rodada: false
+  alertar_novas: true
+  alertar_quedas: true
+  queda_minima_percentual: 3
+  alertar_cupons: true
+  alertar_altas: false
+  buscas:
+    - loja: todas
+      termo: "rtx 5060 ti"
+      gpu: RTX 5060 Ti
+      vram_gb: 16

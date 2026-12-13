@@ -21,6 +21,8 @@ import random
 import re
 import sys
 import time
+import threading
+import tempfile
 
 import requests
 import yaml
@@ -70,7 +72,10 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
         except ValueError as e:
             sys.exit(f"config.yaml: {e}")
         produtos.append(p)
-    return cfg.get("geral") or {}, produtos
+    geral = cfg.get("geral") or {}
+    if "radar" in cfg:
+        geral["radar"] = cfg["radar"]
+    return geral, produtos
 
 
 def hora_config(valor) -> str | None:
@@ -97,6 +102,8 @@ def is_block(err: Exception) -> bool:
 class Garimpo:
     def __init__(self, config_path: str, db_path: str):
         self.geral, self.produtos = load_config(config_path)
+        from .radar_auto import Radar
+        self.radar = Radar(self.geral.get("radar", {}), db_path, HEADERS)
         self.db = DB(db_path)
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
@@ -334,6 +341,8 @@ class Garimpo:
 
     # ---------- loop ----------
     def loop(self) -> None:
+        if self.radar.ativo:
+            threading.Thread(target=self.radar.loop, name="radar", daemon=True).start()
         intervalo = max(INTERVALO_MINIMO_SEG, float(self.geral.get("intervalo_minutos", 3)) * 60)
         log.info("Garimpo iniciado: %d produtos, a cada %.0f s", len(self.produtos), intervalo)
         while True:
@@ -382,6 +391,17 @@ def main(argv: list[str]) -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cmd = argv[1] if len(argv) > 1 else "run"
+    if argv[1:] == ["radar", "simular"]:
+        from .radar_auto import Radar
+        geral, _ = load_config(os.environ.get("CONFIG", "config.yaml"))
+        cfg = geral.get("radar")
+        if not isinstance(cfg, dict):
+            raise SystemExit("Configure radar.buscas para simular")
+        with tempfile.TemporaryDirectory() as tmp:
+            radar = Radar(dict(cfg, ativo=True, avisar_primeira_rodada=True),
+                          os.path.join(tmp, "simulacao.db"), HEADERS)
+            radar.rodada(simular=True)
+        return
     if cmd in ("descobrir", "radar"):
         from .descoberta import executar
         path = os.environ.get("DB_PATH", "data/garimpo.db") if cmd == "radar" else None

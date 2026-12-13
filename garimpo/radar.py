@@ -32,52 +32,59 @@ def _abrir(path: str):
 
 
 def registrar(path: str, itens: list[Candidato], encerradas=()) -> dict[Candidato, str]:
-    resultado = {}
     with closing(_abrir(path)) as db, db:
         db.executescript(SCHEMA)
         db.execute("BEGIN IMMEDIATE")
-        agora = int(time.time())
-        ativas = {(c.fonte, c.loja, c.codigo) for c in itens}
-        for chave in set(encerradas) - ativas:
-            alteradas = db.execute("""UPDATE radar_ofertas SET encerrada=? WHERE fonte=? AND loja=?
-                                       AND codigo=? AND encerrada IS NULL""", (agora, *chave))
-            if alteradas.rowcount:
-                db.execute("""INSERT INTO radar_eventos
-                              (ts, fonte, loja, codigo, tipo, centavos, cupom, titulo)
-                              SELECT ?, fonte, loja, codigo, 'encerrada', centavos, cupom, titulo
-                              FROM radar_ofertas WHERE fonte=? AND loja=? AND codigo=?""", (agora, *chave))
-        for item in itens:
-            chave = (item.fonte, item.loja, item.codigo)
-            preco = int((Decimal(str(item.preco)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-            publicada = int(item.publicado.timestamp()) if item.publicado else None
-            row = db.execute("""SELECT centavos, cupom, encerrada FROM radar_ofertas
-                                WHERE fonte=? AND loja=? AND codigo=?""", chave).fetchone()
-            anterior, cupom, encerrada = row or (None, None, None)
-            mudancas = []
-            if row is None:
-                mudancas.append("nova")
-            else:
-                if encerrada is not None:
-                    mudancas.append("reaberta")
-                if preco != anterior:
-                    mudancas.append("queda" if preco < anterior else "alta")
-                if cupom != item.cupom:
-                    mudancas.append("cupom")
-            tipo = "+".join(mudancas) or "repetida"
-            db.execute("""INSERT INTO radar_ofertas
-                          (fonte, loja, codigo, titulo, link, centavos, cupom, publicada, primeira, ultima, vistas)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                          ON CONFLICT(fonte, loja, codigo) DO UPDATE SET
-                            titulo=excluded.titulo, link=excluded.link, centavos=excluded.centavos,
-                            cupom=excluded.cupom, publicada=excluded.publicada,
-                            encerrada=NULL, ultima=excluded.ultima, vistas=radar_ofertas.vistas+1""",
-                       (*chave, item.titulo, item.link, preco, item.cupom, publicada, agora, agora))
-            if tipo != "repetida":
-                db.execute("""INSERT INTO radar_eventos
-                              (ts, fonte, loja, codigo, tipo, centavos, anterior, cupom, cupom_anterior, titulo)
-                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                           (agora, *chave, tipo, preco, anterior, item.cupom, cupom, item.titulo))
-            resultado[item] = tipo
+        return _registrar(db, itens, encerradas)
+
+
+def _registrar(db, itens, encerradas, eventos=None):
+    """Grava um lote dentro da transação do chamador."""
+    resultado = {}
+    agora = int(time.time())
+    ativas = {(c.fonte, c.loja, c.codigo) for c in itens}
+    for chave in set(encerradas) - ativas:
+        alteradas = db.execute("""UPDATE radar_ofertas SET encerrada=? WHERE fonte=? AND loja=?
+                                   AND codigo=? AND encerrada IS NULL""", (agora, *chave))
+        if alteradas.rowcount:
+            db.execute("""INSERT INTO radar_eventos
+                          (ts, fonte, loja, codigo, tipo, centavos, cupom, titulo)
+                          SELECT ?, fonte, loja, codigo, 'encerrada', centavos, cupom, titulo
+                          FROM radar_ofertas WHERE fonte=? AND loja=? AND codigo=?""", (agora, *chave))
+    for item in itens:
+        chave = (item.fonte, item.loja, item.codigo)
+        preco = int((Decimal(str(item.preco)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        publicada = int(item.publicado.timestamp()) if item.publicado else None
+        row = db.execute("""SELECT centavos, cupom, encerrada FROM radar_ofertas
+                            WHERE fonte=? AND loja=? AND codigo=?""", chave).fetchone()
+        anterior, cupom, encerrada = row or (None, None, None)
+        mudancas = []
+        if row is None:
+            mudancas.append("nova")
+        else:
+            if encerrada is not None:
+                mudancas.append("reaberta")
+            if preco != anterior:
+                mudancas.append("queda" if preco < anterior else "alta")
+            if cupom != item.cupom:
+                mudancas.append("cupom")
+        tipo = "+".join(mudancas) or "repetida"
+        db.execute("""INSERT INTO radar_ofertas
+                      (fonte, loja, codigo, titulo, link, centavos, cupom, publicada, primeira, ultima, vistas)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                      ON CONFLICT(fonte, loja, codigo) DO UPDATE SET
+                        titulo=excluded.titulo, link=excluded.link, centavos=excluded.centavos,
+                        cupom=excluded.cupom, publicada=excluded.publicada,
+                        encerrada=NULL, ultima=excluded.ultima, vistas=radar_ofertas.vistas+1""",
+                   (*chave, item.titulo, item.link, preco, item.cupom, publicada, agora, agora))
+        if tipo != "repetida":
+            cursor = db.execute("""INSERT INTO radar_eventos
+                          (ts, fonte, loja, codigo, tipo, centavos, anterior, cupom, cupom_anterior, titulo)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       (agora, *chave, tipo, preco, anterior, item.cupom, cupom, item.titulo))
+            if eventos is not None:
+                eventos[item] = cursor.lastrowid
+        resultado[item] = tipo
     return resultado
 
 def _hora(ts):

@@ -151,6 +151,29 @@ def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
     return list(grupos.values())
 
 
+def fontes(destino):
+    consultas = []
+    if destino in ("magalu", "todas"):
+        consultas.append(("Zoom", "magalu"))
+    for loja in PROMOBIT:
+        if destino == "todas" or (loja != "magalu" and destino == loja):
+            consultas.append(("Promobit", loja))
+
+    return consultas
+
+
+def consultar(fonte, loja, termo, headers, filtro):
+    encerradas = set()
+    if fonte == "Zoom":
+        lote = magalu(termo, headers)
+    else:
+        lote = promobit(loja, termo, headers, encerradas=encerradas)
+    if filtro.gpu:
+        lote = [c for c in lote if gpu_matches(c.titulo, filtro.gpu, filtro.vram_gb)
+                and not _USADO.search(c.titulo)]
+    return lote, encerradas
+
+
 def executar(args: list[str], headers: dict, radar_path: str | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m garimpo radar" if radar_path else "python -m garimpo descobrir")
     parser.add_argument("loja", choices=["todas", *PROMOBIT])
@@ -165,30 +188,17 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
         filtro = Product("descoberta", termo, [], gpu=opt.gpu, vram_gb=opt.vram)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    consultas = []
-    if opt.loja in ("magalu", "todas"):
-        consultas.append(("Zoom", "magalu"))
-    for loja in PROMOBIT:
-        if opt.loja == "todas" or (loja != "magalu" and opt.loja == loja):
-            consultas.append(("Promobit", loja))
-
+    consultas = fontes(opt.loja)
     itens = []
     erros = []
     encerradas = set()
     for fonte, loja in consultas:
         try:
-            if fonte == "Zoom":
-                lote = magalu(termo, headers)
-            else:
-                fim_lote = set()
-                lote = promobit(loja, termo, headers, encerradas=fim_lote)
-                encerradas.update(fim_lote)
+            lote, fim_lote = consultar(fonte, loja, termo, headers, filtro)
+            encerradas.update(fim_lote)
         except (ValueError, requests.RequestException) as exc:
             erros.append(f"{fonte} / {loja}: {exc}")
             continue
-        if filtro.gpu:
-            lote = [c for c in lote if gpu_matches(c.titulo, filtro.gpu, filtro.vram_gb)
-                    and not _USADO.search(c.titulo)]
         print(f"{fonte} / {loja}: {len(lote)} após filtros")
         itens.extend(lote)
     if len(erros) == len(consultas):
