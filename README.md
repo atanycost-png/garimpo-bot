@@ -15,6 +15,8 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 |---|---|
 | KaBuM | página de busca e de produto |
 | WAZ | API pública da plataforma VTEX |
+| Patoloco | página de busca |
+| Alligator Shop | página de busca (plataforma Dooca) |
 | Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
 | Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
 

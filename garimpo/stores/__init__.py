@@ -1,12 +1,15 @@
-from . import kabum, pichau
+from . import kabum, patoloco, pichau
+from .dooca import DoocaStore
 from .vtex import VtexStore
 
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
 # (e, opcionalmente, fetch_product(session, codigo))
 STORES = {
     "kabum": kabum,
+    "patoloco": patoloco,
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
+    "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br"),
 }
 
 

@@ -447,3 +447,135 @@ class TestVtex(unittest.TestCase):
         loja = get_store("vtex:www.exemplo.com.br")
         self.assertEqual(loja.base, "https://www.exemplo.com.br")
         self.assertIsNone(get_store("nao-existe"))
+
+
+# -------------------------------------------------------------- Patoloco
+from garimpo.stores import patoloco  # noqa: E402
+
+
+def patoloco_card(vid, nome, slug, avista=None, parcelas=None, valor=None):
+    if avista:
+        preco = (
+            '<div class="wapper-product-price"><div class="tag-promotion-2 promo1">25% DE DESCONTO</div>'
+            '<p class="price-old"><del class="text-muted">R$ 5.252,06</del></p>'
+            f'<p class="price-new"><span class="text-success">R$</span> <span class="h1 text-success">{avista}</span> '
+            '<span class="text-success">à vista</span><br><span class="text-success">no PIX ou boleto c/ 15% de desconto</span></p>'
+            f'<p class="price-installment">em até <b class="text-success">{parcelas}x</b> de <b class="text-success">R$ {valor}</b></p></div>'
+        )
+    else:
+        preco = '<div class="wapper-product-price"><span class="text-danger">PRODUTO INDISPONÍVEL</span></div>'
+    return (
+        '<article class="product clearfix col-xs-12 col-sm-6 col-md-3">'
+        '<form class="form-ajax-adicionar-ao-carrinho" action="https://patoloco.com.br/carrinho/actions/adicionar/" method="post">'
+        f'<div class="row clearfix"><a href="https://patoloco.com.br/{slug}"><div class="product-image"></div></a>'
+        f'<div class="product-info"><a href="https://patoloco.com.br/{slug}"><h3 class="tit">{nome}</h3></a>{preco}</div>'
+        f'<input type="hidden" name="produto_variacao_id[{vid}]" value="1"></div></form></article>'
+    )
+
+
+PATOLOCO_HTML = (
+    '<html><body><form action="https://patoloco.com.br/busca/" method="get"><input name="buscar-por"></form>'
+    '<div class="product-list">'
+    + patoloco_card(3974, "Placa de Vídeo GALAX NVIDIA GeForce RTX 5060 1-Click OC, 8GB",
+                    "placa-de-video-galax-rtx-5060", "3.348,19", 12, "328,25")
+    + patoloco_card(4123, "Placa de Video GALAX GeForce RTX 5060 Ti 1-Click OC V2 8GB", "galax-5060-ti")
+    + '</div><ul class="pagination"><li><a href="https://patoloco.com.br/busca/2">2</a></li>'
+    '<li><a href="https://patoloco.com.br/busca/3">3</a></li><li><a href="#">Próximo</a></li></ul></body></html>'
+)
+
+
+class TestPatoloco(unittest.TestCase):
+    def setUp(self):
+        self.ofertas, self.paginas = patoloco.parse_search_html(PATOLOCO_HTML)
+        self.por_codigo = {o.code: o for o in self.ofertas}
+
+    def test_precos(self):
+        o = self.por_codigo["3974"]
+        self.assertEqual(o.price_avista, 3348.19)
+        self.assertEqual(o.price_parcelado, 3939.0)  # 12 x 328,25
+        self.assertTrue(o.available)
+        self.assertEqual(o.url, "https://patoloco.com.br/placa-de-video-galax-rtx-5060")
+        self.assertEqual(o.promo, "promoção")
+
+    def test_indisponivel(self):
+        self.assertFalse(self.por_codigo["4123"].available)
+
+    def test_paginas_e_url(self):
+        self.assertEqual(self.paginas, 3)
+        self.assertEqual(patoloco.search_url("rtx 5060", 2), "https://patoloco.com.br/busca/2?buscar-por=rtx+5060")
+
+    def test_pagina_estranha(self):
+        with self.assertRaises(ValueError):
+            patoloco.parse_search_html("<html>Access denied</html>")
+
+
+# ------------------------------------------------------------- Alligator
+from garimpo.stores import dooca  # noqa: E402
+
+
+def dooca_card(pid, nome, slug, pix=None, parcelas=None, valor=None, total=None):
+    meta = (f'<div class="NETREVIEWS_PRODUCT_STARS" data-product-id="{pid}" data-product-name="{nome}" '
+            f'data-product-url="https://www.alligatorshop.com.br/{slug}" data-product-price="1"></div>')
+    if pix:
+        preco = (
+            f'<div class="product-card-price m-creditcard_pix f-pix mb-0"><span class="text discount">R$ 8.428,92</span>'
+            f'<span class="price total">R$ {pix}</span><span class="text">no pix</span></div>'
+            f'<div class="product-card-price creditcard"><span class="discount">R$ 8.428,92</span>'
+            f'<span class="price total">R$ {total}</span><span class="text until">em até</span> <b>{parcelas}x</b> '
+            f'<span class="text of">de</span> <b>R$ {valor}</b> <span class="text interest">sem juros</span></div>'
+            '<button class="btn product-buy-button w-100">Comprar</button>'
+        )
+    else:
+        preco = ('<div class="product-out-of-stock text-center">'
+                 '<button class="product-outsotck-button btn w-100 no-stock">Esgotado</button></div>')
+    return (f'<div class="product-card p-3"><a href="/{slug}">{meta}<div class="product-title">'
+            f'<p class="text m-0">{nome[:30]}...</p></div>{preco}</a></div>')
+
+
+def alligator_html(cards):
+    # a loja repete os cards (celular e computador)
+    bloco = "".join(cards)
+    return ('<html><body><form action="/produtos"><input name="q"></form>'
+            f'<div class="product-list row">{bloco}</div><div class="product-list row">{bloco}</div></body></html>')
+
+
+ALLIGATOR_HTML = alligator_html([
+    dooca_card(111, "Placa de Vídeo Zotac Gaming NVIDIA GeForce RTX 5060 Ti Twin Edge OC 16GB GDDR7",
+               "placa-de-video-zotac-5060-ti-16gb", "6.089,90", 12, "597,05", "7.164,59"),
+    dooca_card(222, "Placa de Vídeo Asus Dual NVIDIA GeForce RTX 5060 Ti OC 16GB", "asus-dual-5060-ti"),
+])
+
+
+class TestAlligator(unittest.TestCase):
+    def setUp(self):
+        self.ofertas = {o.code: o for o in dooca.parse_search_html(
+            ALLIGATOR_HTML, "alligator", "https://www.alligatorshop.com.br")}
+
+    def test_sem_duplicata_e_nome_completo(self):
+        self.assertEqual(len(self.ofertas), 2)
+        self.assertEqual(self.ofertas["111"].name,
+                         "Placa de Vídeo Zotac Gaming NVIDIA GeForce RTX 5060 Ti Twin Edge OC 16GB GDDR7")
+
+    def test_precos(self):
+        o = self.ofertas["111"]
+        self.assertEqual((o.price_avista, o.price_parcelado), (6089.90, 7164.60))  # 12 x 597,05
+        self.assertEqual(o.url, "https://www.alligatorshop.com.br/placa-de-video-zotac-5060-ti-16gb")
+        self.assertTrue(o.available)
+
+    def test_esgotado(self):
+        self.assertFalse(self.ofertas["222"].available)
+
+    def test_paginacao_para_sem_novidade(self):
+        loja = dooca.DoocaStore("alligator", "https://www.alligatorshop.com.br")
+        resp = type("R", (), {"text": ALLIGATOR_HTML, "raise_for_status": lambda self: None})()
+        urls = []
+
+        class S:
+            def get(self, url, timeout=None):
+                urls.append(url)
+                return resp
+
+        ofertas = loja.fetch(S(), "rtx 5060 ti", max_pages=3, delay=0)
+        self.assertEqual(len(urls), 2)  # página 2 repetiu a 1 -> para
+        self.assertEqual([o.code for o in ofertas], ["111"])  # esgotado sem preço fica de fora
+        self.assertTrue(urls[1].endswith("&page=2"))
