@@ -673,3 +673,51 @@ class TestInpower(unittest.TestCase):
         self.assertEqual(self.paginas, 7)
         loja = linx.LinxStore("inpower", "https://www.inpower.com.br")
         self.assertEqual(loja.search_url("rtx 5060", 2), "https://www.inpower.com.br/pesquisa?t=rtx+5060&pg=2")
+
+
+# --------------------------------------------------------------- Microgem
+from garimpo.stores import fbits  # noqa: E402
+
+
+def fbits_item(pid, nome, slug, valor=None, parcelas=None, parcela=None, boleto=None):
+    if valor:
+        preco = (
+            '<div class="spotPreco"><div class="precoPor"><span class="fbits-moeda">R$</span>'
+            f'<span class="fbits-valor">{valor}</span><span class="fbits-avista">à vista</span></div>'
+            f'<div class="precoParcela"><span class="fbits-quantidadeParcelas">{parcelas}</span>x de '
+            f'<span class="fbits-parcela">R$ {parcela}</span></div>'
+            f'<span class="fbits-spot-preco-boleto-container"><span class="fbits-spot-boleto-valor">R$ {boleto}</span></span></div>'
+            f'<div class="botoesSpot"><a class="bt adicionar" data-produtoid="{pid}">+</a></div>'
+        )
+    else:
+        preco = '<div class="spotIndisponivel">Indisponível</div>'
+    return (
+        '<div class="fbits-item-lista-spot"><div class="spot"><div class="spotContent">'
+        f'<a class="spot-parte-dois" href="/produto/{slug}"><h3 class="spotTitle">{nome}</h3></a>{preco}'
+        '</div></div></div>'
+    )
+
+
+MICROGEM_HTML = (
+    '<html><body><form action="/busca"><input name="busca"></form>'
+    + fbits_item(108726, "Placa De Vídeo Msi Rtx 5060 Ti Ventus 2X Oc Black Plus 16Gb Gddr7 128",
+                 "msi-5060-ti-16gb", "6.818,10", 12, "568,18", "5.999,93")
+    + fbits_item(None, "Placa De Vídeo Pny Rtx 5060 Ti Oc 16Gb Gddr7", "pny-5060-ti-16gb")
+    + '<div class="fbits-paginacao"><a href="/busca?pagina=1">1</a><a href="/busca?pagina=4">4</a><a>&gt;</a></div></body></html>'
+)
+
+
+class TestMicrogem(unittest.TestCase):
+    def test_parse(self):
+        ofertas, paginas = fbits.parse_search_html(MICROGEM_HTML, "microgem", "https://www.microgem.com.br", "Microgem")
+        self.assertEqual(paginas, 4)
+        self.assertEqual(len(ofertas), 1)  # indisponível sem preço fica de fora
+        o = ofertas[0]
+        self.assertEqual(o.code, "108726")
+        self.assertEqual((o.price_avista, o.price_parcelado), (5999.93, 6818.10))
+        self.assertEqual(o.url, "https://www.microgem.com.br/produto/msi-5060-ti-16gb")
+        self.assertTrue(o.available)
+
+    def test_url(self):
+        loja = fbits.FbitsStore("microgem", "https://www.microgem.com.br")
+        self.assertEqual(loja.search_url("rtx 5060", 2), "https://www.microgem.com.br/busca?busca=rtx+5060&pagina=2")

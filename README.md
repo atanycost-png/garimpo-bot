@@ -19,6 +19,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 | Alligator Shop | página de busca (plataforma Dooca) |
 | ITX Gamer | página de busca |
 | Inpower | página de busca (plataforma Linx Commerce) |
+| Microgem | página de busca (plataforma Fbits/Wake) |
 | Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
 | Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
 

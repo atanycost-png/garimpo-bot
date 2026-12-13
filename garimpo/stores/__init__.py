@@ -1,5 +1,6 @@
 from . import itxgamer, kabum, patoloco, pichau
 from .dooca import DoocaStore
+from .fbits import FbitsStore
 from .linx import LinxStore
 from .vtex import VtexStore
 
@@ -10,6 +11,7 @@ STORES = {
     "patoloco": patoloco,
     "itxgamer": itxgamer,
     "inpower": LinxStore("inpower", "https://www.inpower.com.br", "Inpower"),
+    "microgem": FbitsStore("microgem", "https://www.microgem.com.br", "Microgem"),
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
     "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),
