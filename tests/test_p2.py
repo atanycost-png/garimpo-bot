@@ -1,0 +1,45 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from garimpo.__main__ import Garimpo
+from garimpo.models import Offer, Product
+from garimpo.stores import get_store
+
+
+def oferta(nome):
+    return Offer("amazon", "1", nome, "https://example.org", "Parceiro", False,
+                 5899.99, 5899.99, True, so_pix=True)
+
+
+class P2(unittest.TestCase):
+    def setUp(self):
+        self.g = Garimpo("config.example.yaml", ":memory:")
+        self.addCleanup(self.g.session.close)
+        self.addCleanup(self.g.db.conn.close)
+        self.tg = Mock()
+        self.g.tg = self.tg
+        self.g.geral = {}
+
+    def test_gpu(self):
+        p = Product("gpu", "RTX", [], gpu="RTX 5060 Ti", vram_gb=16)
+        for title in ("RTX5060TI 16GB", "GeForce RTX 5060 Ti OC 16 GB GDDR7", "RTX 5060 Ti 16G"):
+            self.assertTrue(p.matches(oferta(title)), title)
+        for title in ("RTX 5060 Ti 8GB + 16GB RAM", "RTX 5060 Ti 16 GB RAM", "RTX 5060 Ti",
+                      "RTX 5060 Ti SUPER 16GB", "RTX 5060 16GB", "RTX 5060 Ti / RTX 5070 16GB",
+                      "Notebook RTX 5060 Ti 16GB", "Kit RTX 5060 Ti 16GB", "RTX 5060 Ti 8G/16G"):
+            self.assertFalse(p.matches(oferta(title)), title)
+        self.assertTrue(Product("rx", "AMD", [], gpu="RX 9060 XT", vram_gb=16).matches(
+            oferta("Radeon RX9060XT 16GB")))
+        with self.assertRaises(ValueError):
+            Product("err", "x", [], vram_gb=16)
+    def test_menores_independentes(self):
+        self.g.produtos = [Product("gpu", "GPU", [])]
+        cartao = Offer("kabum", "2", "GPU", "https://example.org", "A&B", True, 6269.05, 6599, True)
+        with patch.object(self.g, "coletar", return_value=[oferta("GPU"), cartao]):
+            with self.assertLogs("garimpo", "INFO") as logs:
+                self.g.rodada()
+        self.g.enviar_resumo()
+        for msg in (logs.output[0], self.tg.send.call_args.args[0]):
+            self.assertIn("5.899,99 à vista (amazon", msg)
+            self.assertIn("6.599,00 parcelado (kabum", msg)
+        self.assertIn("A&amp;B", self.tg.send.call_args.args[0])

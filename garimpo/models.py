@@ -34,6 +34,28 @@ class Limits:
     origem: str = "manual"   # "manual" ou "auto (N dias)"
 
 
+_GPU = re.compile(r"(?<![a-z0-9])(?:rtx|gtx|rx)[ -]*\d{3,4}(?!\d)"
+                  r"(?:[ -]*(?:ti(?:[ -]*super)?|super|xtx|xt|gre))?\b", re.I)
+_MEMORIA = re.compile(r"(?<!\d)(\d{1,3})\s*g(?:b)?\b", re.I)
+_SISTEMA = re.compile(r"\b(?:notebook|laptop|computador|pc gamer|kit|desktop|bundle|waterblock)\b", re.I)
+
+
+def _chip(text: str) -> str:
+    return re.sub(r"[ -]", "", text.lower())
+
+
+def gpu_matches(title: str, gpu: str, vram: int | None) -> bool:
+    if _SISTEMA.search(title) or {_chip(x) for x in _GPU.findall(title)} != {_chip(gpu)}:
+        return False
+    if vram is None:
+        return True
+    # Não confundir RAM de sistema com memória da placa nem escolher entre variantes.
+    sizes = {int(x) for x in _MEMORIA.findall(title)}
+    if sizes != {vram} or re.search(r"\b(?:ram|ddr[345])\b", title, re.I):
+        return False
+    return True
+
+
 @dataclass
 class Product:
     key: str
@@ -52,7 +74,14 @@ class Product:
     teto_avista: float | None = None
     alvo_avista: float | None = None
 
+    gpu: str | None = None
+    vram_gb: int | None = None
+
     def __post_init__(self):
+        if self.gpu is not None and (not isinstance(self.gpu, str) or not _GPU.fullmatch(self.gpu)):
+            raise ValueError(f"{self.key}: modelo de gpu inválido (ex.: RTX 5060 Ti)")
+        if self.vram_gb is not None and (not self.gpu or type(self.vram_gb) is not int or self.vram_gb <= 0):
+            raise ValueError(f"{self.key}: vram_gb exige gpu e capacidade inteira positiva")
         if self.so_loja_oficial is not None:
             self.vendedores = "oficial" if self.so_loja_oficial else "todos"
         if self.vendedores not in ("todos", "oficial"):
@@ -73,6 +102,8 @@ class Product:
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
             return False
         name = offer.name
+        if self.gpu and not gpu_matches(name, self.gpu, self.vram_gb):
+            return False
         if not all(re.search(p, name, re.IGNORECASE) for p in self.incluir):
             return False
         if any(re.search(p, name, re.IGNORECASE) for p in self.excluir):
