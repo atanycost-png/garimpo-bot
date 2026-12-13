@@ -579,3 +579,49 @@ class TestAlligator(unittest.TestCase):
         self.assertEqual(len(urls), 2)  # página 2 repetiu a 1 -> para
         self.assertEqual([o.code for o in ofertas], ["111"])  # esgotado sem preço fica de fora
         self.assertTrue(urls[1].endswith("&page=2"))
+
+
+# -------------------------------------------------------------- ITX Gamer
+from garimpo.stores import itxgamer  # noqa: E402
+
+
+def itx_item(nome, slug, pix, parcelas, valor):
+    return (
+        '<li class="showcase-item"><div class="showcase-product card">'
+        '<div class="showcase-product_image card-image"><div class="showcase-offer-tag"><p>20%</p></div>'
+        f'<a class="showcase-product_link" href="/{slug}"></a></div>'
+        f'<div class="card-header"><h3><a class="showcase-product_link showcase-product_link_title" href="/{slug}" title="{nome}">{nome[:40]}</a></h3></div>'
+        '<div class="card-footer"><div class="showcase-prices"><del class="showcase-prices_strike">R$ 5.892,00</del>'
+        f'<p class="showcase-prices_price"><b>R$ {pix}</b> <span>à vista no PIX</span></p>'
+        f'<p class="showcase-prices_plots">ou até <b>{parcelas}x</b> de <b>R$ {valor}</b> <span>sem juros</span></p></div>'
+        f'<a class="showcase-product_buy btn" href="/{slug}">Comprar</a></div></div></li>'
+    )
+
+
+ITX_HTML = (
+    '<html><head><title>ITX Gamer</title></head><body><ul class="showcase-list">'
+    + itx_item("Placa de Vídeo MSI NVIDIA GeForce RTX 5060 Ti Shadow 2X OC Plus, 16GB, GDDR7",
+               "placa-de-video-msi-5060-ti-shadow-16gb", "8.490,85", 18, "554,96")
+    + itx_item("Placa de Vídeo Gigabyte NVIDIA GeForce RTX 5060 Ti Windforce, 8GB, GDDR7",
+               "placa-de-video-gigabyte-5060-ti-8gb", "4.699,00", 18, "307,12")
+    + '</ul><div class="search-options-pagination float-left"><a href="javascript:void(0)"></a>'
+    '<a href="/busca/x?pag=1">1</a><a href="/busca/x?pag=2">2</a><a href="/busca/x?pag=8">... 8</a></div></body></html>'
+)
+
+
+class TestItxGamer(unittest.TestCase):
+    def setUp(self):
+        ofertas, self.paginas = itxgamer.parse_search_html(ITX_HTML)
+        self.ofertas = {o.code: o for o in ofertas}
+
+    def test_precos_e_nome(self):
+        o = self.ofertas["placa-de-video-gigabyte-5060-ti-8gb"]
+        self.assertEqual((o.price_avista, o.price_parcelado), (4699.00, 5528.16))  # 18 x 307,12
+        self.assertEqual(o.name, "Placa de Vídeo Gigabyte NVIDIA GeForce RTX 5060 Ti Windforce, 8GB, GDDR7")
+        self.assertEqual(o.url, "https://www.itxgamer.com.br/placa-de-video-gigabyte-5060-ti-8gb")
+        self.assertTrue(o.available)
+
+    def test_paginas_e_url(self):
+        self.assertEqual(self.paginas, 8)
+        self.assertEqual(itxgamer.search_url("rtx 5060 ti", 2),
+                         "https://www.itxgamer.com.br/busca/rtx%205060%20ti?qtdPag=48&pag=2")

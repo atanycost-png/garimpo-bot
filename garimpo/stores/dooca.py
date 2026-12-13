@@ -71,8 +71,9 @@ def parse_search_html(html: str, store: str, base: str) -> list[Offer]:
 
 
 class DoocaStore:
-    def __init__(self, store: str, base_url: str):
+    def __init__(self, store: str, base_url: str, nome: str | None = None):
         self.store = store
+        self.nome = nome or store
         self.base = base_url.rstrip("/")
 
     def search_url(self, term: str, page: int = 1) -> str:
@@ -85,6 +86,8 @@ class DoocaStore:
             resp = session.get(self.search_url(term, page), timeout=30)
             resp.raise_for_status()
             offers = parse_search_html(resp.text, self.store, self.base)
+            for o in offers:
+                o.seller = self.nome
             novos = [o for o in offers if o.code not in result]
             for o in novos:
                 result[o.code] = o

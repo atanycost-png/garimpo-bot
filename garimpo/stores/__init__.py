@@ -1,4 +1,4 @@
-from . import kabum, patoloco, pichau
+from . import itxgamer, kabum, patoloco, pichau
 from .dooca import DoocaStore
 from .vtex import VtexStore
 
@@ -7,9 +7,10 @@ from .vtex import VtexStore
 STORES = {
     "kabum": kabum,
     "patoloco": patoloco,
+    "itxgamer": itxgamer,
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
-    "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br"),
+    "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),
 }
 
 
