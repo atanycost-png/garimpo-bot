@@ -83,6 +83,8 @@ def fetch(session, term: str, max_pages: int = 2, delay: float = 2.0) -> list[Of
     page, total = 1, 1
     while page <= min(total, max_pages):
         resp = session.get(search_url(term, page), timeout=30)
+        if resp.status_code == 404:
+            break  # a ITX responde 404 quando a busca não encontra nada
         resp.raise_for_status()
         offers, total = parse_search_html(resp.text)
         result.extend(o for o in offers if o.price_parcelado > 0)

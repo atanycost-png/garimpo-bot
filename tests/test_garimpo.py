@@ -984,3 +984,15 @@ class TestRevisao(unittest.TestCase):
         t.send("\n".join(["linha " * 20] * 100))
         self.assertGreater(len(partes), 1)
         self.assertTrue(all(len(p) <= 4000 for p in partes))
+
+
+class TestItx404(unittest.TestCase):
+    def test_busca_sem_resultado_nao_e_erro(self):
+        resp = type("R", (), {"status_code": 404, "text": "Not Found",
+                              "raise_for_status": lambda self: (_ for _ in ()).throw(AssertionError("não devia"))})()
+
+        class S:
+            def get(self, url, timeout=None):
+                return resp
+
+        self.assertEqual(itxgamer.fetch(S(), "peerless assassin"), [])
