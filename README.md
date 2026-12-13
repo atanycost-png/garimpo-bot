@@ -9,13 +9,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 
-## Fontes
-
-| Fonte | O que cobre | Observação |
-|---|---|---|
-| `kabum` | Qualquer produto da KaBuM (busca ou código) | Inclui vendedores parceiros do marketplace |
-| `pichau` | Qualquer produto da Pichau (busca) | A Pichau costuma bloquear servidores (erro 403). Teste com `testar` antes de usar |
-| `gpubipolar` | **Placas de vídeo** de ~19 lojas | Lê a [planilha pública do GPU Bipolar](https://gpubipolar.com/planilha). Considere [apoiar o projeto](https://apoia.se/gpubipolar) |
+**Lojas:** KaBuM ✅ · Pichau ⚠️ (costuma bloquear servidores com erro 403; teste com `testar` antes de usar) · próximas: Terabyte, Magalu...
 
 ## Instalação
 

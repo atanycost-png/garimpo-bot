@@ -42,13 +42,6 @@ QUEDA_MINIMA_REALERTA = 0.01  # só alerta de novo o mesmo item se cair mais 1%
 PAUSA_BLOQUEIO_MIN = 5        # 1º bloqueio (403/429): pausa a loja 5 min, depois 10, 20... até 60
 
 
-AGREGADORES = {"gpubipolar"}
-
-
-def _norm(nome: str) -> str:
-    return " ".join(nome.lower().split())
-
-
 def load_config(path: str) -> tuple[dict, list[Product]]:
     if not os.path.isfile(path):
         sys.exit(
@@ -120,11 +113,7 @@ class Garimpo:
             if loja not in STORES:
                 log.warning("Loja '%s' ainda não implementada, ignorando", loja)
 
-        # fontes agregadoras (ex.: planilha do GPU Bipolar) por último: se a mesma
-        # loja já foi lida direto, a cópia agregada do mesmo produto é ignorada
-        tarefas.sort(key=lambda t: t[0] in AGREGADORES)
         vistos: dict[tuple[str, str], Offer] = {}
-        nomes: set[tuple[str, str]] = set()
         for loja, tarefa in tarefas:
             if time.time() < self.pausada_ate.get(loja, 0):
                 continue
@@ -135,13 +124,8 @@ class Garimpo:
                 self._falhou(loja, e)
                 continue
             for o in ofertas:
-                if not produto.matches(o):
-                    continue
-                chave_nome = (o.store, _norm(o.name))
-                if loja in AGREGADORES and chave_nome in nomes:
-                    continue
-                vistos[(o.store, o.code)] = o
-                nomes.add(chave_nome)
+                if produto.matches(o):
+                    vistos[(o.store, o.code)] = o
             time.sleep(random.uniform(1, 3))
         return list(vistos.values())
 
