@@ -1,5 +1,7 @@
 # ⛏️ Garimpo
 
+[![testes](https://github.com/atanycost-png/garimpo-bot/actions/workflows/testes.yml/badge.svg)](https://github.com/atanycost-png/garimpo-bot/actions/workflows/testes.yml)
+
 Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servidor Linux (um mini PC, um Raspberry Pi, uma VPS), guarda o histórico em SQLite e avisa no **Telegram** quando um produto chega a um bom preço.
 
 - 🔎 Busca os produtos por termo ou por código. Filtros por regex descartam o que não interessa (outros modelos, kits, acessórios), e itens esgotados ficam de fora.
