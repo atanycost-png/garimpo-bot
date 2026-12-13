@@ -88,6 +88,7 @@ def parse_search_html(html: str, now: float | None = None) -> tuple[list[Offer],
                 official=item.get("sellerId") in (0, None),
                 price_avista=avista or parcelado,
                 price_parcelado=parcelado or avista,
+                so_pix=not parcelado,
                 available=bool(item.get("available")),
                 promo=oferta_nome,
             )
@@ -132,6 +133,7 @@ def parse_product_html(html: str) -> Offer | None:
         official=p.get("sellerId") in (0, None),
         price_avista=avista or parcelado,
         price_parcelado=parcelado or avista,
+        so_pix=not parcelado,
         available=bool(p.get("available")),
         promo=oferta.get("campaignName") if isinstance(oferta, dict) else None,
     )
@@ -141,6 +143,8 @@ def fetch_product(session, code: str | int) -> list[Offer]:
     resp = session.get(product_url(code), timeout=30)
     resp.raise_for_status()
     o = parse_product_html(resp.text)
+    if o and o.code != str(code):
+        raise ValueError("KaBuM: página retornou outro código de produto")
     return [o] if o else []
 
 

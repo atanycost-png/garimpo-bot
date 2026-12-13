@@ -25,6 +25,7 @@ import yaml
 from .db import DB
 from .models import Limits, Offer, Product, level
 from .stores import STORES, get_store
+from .stores.catalogo import ErroCatalogo
 from .telegram import Telegram, brl
 
 log = logging.getLogger("garimpo")
@@ -172,6 +173,8 @@ class Garimpo:
             if erro is not None:
                 codigo = getattr(getattr(erro, "response", None), "status_code", None)
                 motivo = f"HTTP {codigo}" if codigo else type(erro).__name__
+                if isinstance(erro, ErroCatalogo):
+                    motivo = str(erro)
                 estado = "bloqueado" if is_block(erro) else "erro"
                 if loja in self.lojas_ok:
                     estado = "parcial"
@@ -217,12 +220,12 @@ class Garimpo:
             lim = self.limits(p)  # calculado ANTES de salvar a rodada atual
             menor_antes = self.db.min_ever(p.key)
             self.db.save(p.key, ofertas)
-            melhor = min(ofertas, key=lambda o: (o.so_pix, o.price_parcelado))
-            log.info(
-                "[%s] %d ofertas | melhor: %s parcelado / %s à vista (%s - %s) | limites %s",
-                p.key, len(ofertas), "sem preço" if melhor.so_pix else brl(melhor.price_parcelado),
-                brl(melhor.price_avista), melhor.store, melhor.seller, lim.origem,
-            )
+            vista = min(ofertas, key=lambda o: o.price_avista)
+            cartao = min((o for o in ofertas if not o.so_pix), key=lambda o: o.price_parcelado, default=None)
+            melhores = f"{brl(vista.price_avista)} à vista ({vista.store} - {vista.seller})"
+            if cartao:
+                melhores += f" / {brl(cartao.price_parcelado)} parcelado ({cartao.store} - {cartao.seller})"
+            log.info("[%s] %d ofertas | %s | limites %s", p.key, len(ofertas), melhores, lim.origem)
 
             for o in sorted(ofertas, key=lambda o: o.preco_ref):
                 nivel = level(o, lim)
@@ -309,13 +312,13 @@ class Garimpo:
         linhas = [f"📊 <b>Resumo do Garimpo</b> — {time.strftime('%d/%m')}"]
         for p in self.produtos:
             linhas.append(f"\n<b>{html.escape(p.nome)}</b>")
-            best = self.db.best_on(p.key, hoje)
-            if best:
-                precos = (f"{brl(best['preco_avista'])} à vista" if best["so_pix"]
-                          else f"{brl(best['preco_parcelado'])} parcelado / {brl(best['preco_avista'])} à vista")
-                linhas.append(f"Menor hoje: {precos} ({best['loja']} - {html.escape(best['vendedor'] or '')})")
-            else:
-                linhas.append("Sem ofertas em estoque hoje.")
+            precos = []
+            for cartao, label in ((False, "à vista"), (True, "parcelado")):
+                best = self.db.best_on(p.key, hoje, cartao=cartao)
+                if best:
+                    origem = html.escape(f"{best['loja']} - {best['vendedor']}")
+                    precos.append(f"{brl(best['valor'])} {label} ({origem})")
+            linhas.append("Menor hoje: " + " / ".join(precos) if precos else "Sem ofertas registradas hoje.")
             s = self.db.stats(p.key, dias)
             if s:
                 for label, values, count in (("À vista", s["avista"], s["dias_com_dados"]),

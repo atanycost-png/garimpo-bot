@@ -142,17 +142,16 @@ class DB:
         ).fetchone()
         return row[0]
 
-    def best_on(self, produto: str, dia: str) -> dict | None:
+    def best_on(self, produto: str, dia: str, *, cartao: bool = False) -> dict | None:
+        criterio = "AND so_pix=0 ORDER BY preco_parcelado" if cartao else "ORDER BY preco_avista"
         row = self.conn.execute(
-            """SELECT loja, nome, vendedor, preco_avista, preco_parcelado, url, so_pix
-               FROM observacoes WHERE produto=? AND dia=?
-               ORDER BY so_pix, preco_parcelado LIMIT 1""",
+            f"""SELECT loja, vendedor, preco_avista, preco_parcelado
+                FROM observacoes WHERE produto=? AND dia=? {criterio}, ts DESC LIMIT 1""",
             (produto, dia),
         ).fetchone()
         if not row:
             return None
-        keys = ("loja", "nome", "vendedor", "preco_avista", "preco_parcelado", "url", "so_pix")
-        return dict(zip(keys, row))
+        return {"loja": row[0], "vendedor": row[1] or "", "valor": row[3] if cartao else row[2]}
 
     def stats(self, produto: str, dias: int = 30) -> dict | None:
         """Mediana e percentil 25 dos MENORES preços de cada dia."""
