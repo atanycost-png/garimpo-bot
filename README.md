@@ -27,6 +27,12 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 | FGTEC | página de busca (Magento 2) |
 | Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
 | Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
+| Powertec Gaming (`powertec`) | busca Magento, desconto PIX calculado pelos dados do produto |
+| Amazon Brasil (`amazon`) | busca por termo, identifica o produto pelo ASIN |
+
+Para ativar, descomente as chaves em `buscas` no `config.example.yaml` antes de copiar para `config.yaml`. Teste primeiro com `python -m garimpo testar powertec "ssd nvme"`. As buscas podem retornar 403 ou pedir verificação de conta, especialmente em servidores. Não é necessário fornecer credenciais.
+
+Sem preço parcelado confirmado, o bot compara o preço anunciado apenas com `alvo_avista` e `teto_avista`. Confira a forma de pagamento na loja. Nos marketplaces, `vendedores: oficial` exclui anúncios sem confirmação de venda pela própria plataforma. O filtro de vendedores bloqueados só consegue identificar nomes exibidos na busca.
 
 ## Instalação
 
@@ -65,6 +71,7 @@ O `config.yaml` e o `.env` são só seus: o git ignora os dois, então o `git pu
 ```bash
 docker compose logs -f garimpo                             # acompanhar as rodadas
 docker compose run --rm garimpo python -m garimpo once      # rodada manual
+docker compose run --rm garimpo python -m garimpo saude     # saúde das coletas
 docker compose run --rm garimpo python -m garimpo stats 30  # estatísticas e limites em uso
 docker compose run --rm garimpo python -m garimpo resumo    # manda o resumo agora
 docker compose run --rm garimpo python -m garimpo testar kabum "termo"  # o que a loja devolve, sem filtros
@@ -73,6 +80,8 @@ docker compose run --rm garimpo python -m garimpo testar kabum "termo"  # o que 
 O `testar` é útil para montar os filtros (`incluir`/`excluir`) de um produto novo e para ver se uma loja está bloqueando o seu servidor.
 
 ## Alvo e teto automáticos
+
+O mínimo de dias é independente para cada modalidade. Preços apenas à vista não contam como amostras de cartão. Por exemplo, com 14 dias à vista e um dia de cartão, só os limites à vista passam a automáticos se o mínimo for 14.
 
 Enquanto não houver histórico suficiente, o Garimpo usa os valores manuais de cada produto no `config.yaml`. Depois de `auto_min_dias` dias (o padrão é 14), ele passa a usar o histórico dos últimos `auto_dias` dias:
 
@@ -127,3 +136,14 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 ## Licença
 
 [MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de copyright.
+
+## Saúde das lojas
+
+`python -m garimpo saude` consulta o SQLite sem fazer buscas nem enviar mensagens. `once` e `run` atualizam uma linha por loja e produto; `testar` não altera o painel. O comando mostra a última tentativa e o último sucesso completo (hora local), o motivo da última falha quando aplicável, o total de coletas com falha e a sequência atual. Os dados persistem entre reinícios, inclusive para produtos que já saíram da configuração.
+
+- `ok`: todas as consultas responderam e houve resultados antes dos filtros.
+- `vazio`: todas responderam, sem resultados. Também conta como sucesso.
+- `parcial`: pelo menos uma respondeu e outra falhou. Ofertas válidas continuam sendo avaliadas, sem rearmar alertas de itens ausentes.
+- `bloqueado` ou `erro`: nenhuma consulta respondeu com sucesso. Uma rodada inteiramente pulada durante a pausa não conta como tentativa.
+
+A tabela é criada automaticamente sem apagar o histórico. Os contadores são por coleta do produto na loja, não por requisição HTTP. A pausa e os avisos do Telegram continuam sendo controlados por loja no processo em execução.
