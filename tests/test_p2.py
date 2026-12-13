@@ -59,7 +59,7 @@ class P2(unittest.TestCase):
                              ["https://www.kabum.com.br/produto/123", "https://powertecgaming.com.br/ssd-adata"])
         self.assertEqual([(o.store, o.code, o.price_avista) for o in itens],
                          [("kabum", "123", 500), ("powertec", "100", 579)])
-        for url in ["http://localhost/", "https://powert...m.br@evil.com/ssd",
+        for url in ["http://localhost/", "https://***@evil.com/ssd",
                     "https://www.kabum.com.br/busca/ssd", "https://powertecgaming.com.br/../x"]:
             with self.assertRaises(ValueError):
                 Product("x", "x", [], urls=[url])
@@ -86,3 +86,21 @@ class P2(unittest.TestCase):
         session = Mock()
         session.get.return_value.text = "<h2>Nenhum resultado para produto</h2>"
         self.assertEqual(get_store("amazon").fetch(session, "produto"), [])
+    def test_kabum_url_sem_cartao_ou_produto_errado(self):
+        import json
+        session = Mock()
+        product = {"id": 10, "title": "SSD", "available": True, "prices": {"priceWithDiscount": 100}}
+        data = {"props": {"pageProps": {"product": product}}}
+        session.get.return_value.text = f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>'
+        store = get_store("kabum")
+        item, = store.fetch_product(session, 10)
+        self.assertTrue(item.so_pix)
+        with self.assertRaises(ValueError):
+            store.fetch_product(session, 11)
+    def test_busca_kabum_sem_cartao(self):
+        import json
+        from garimpo.stores.kabum import parse_search_html
+        card = {"code": 10, "priceWithDiscount": 90, "available": True}
+        data = {"props": {"pageProps": {"data": {"catalogServer": {"data": [card]}}}}}
+        items, _ = parse_search_html(f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>')
+        self.assertTrue(items[0].so_pix)
