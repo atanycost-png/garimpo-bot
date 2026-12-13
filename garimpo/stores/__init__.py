@@ -1,4 +1,5 @@
 from . import fgtec, itxgamer, kabum, patoloco, pichau
+from .catalogo import Catalogo
 from .dooca import DoocaStore
 from .fbits import FbitsStore
 from .linx import LinxStore
@@ -8,6 +9,18 @@ from .vtex import VtexStore
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
 # (e, opcionalmente, fetch_product(session, codigo))
 STORES = {
+    "terabyte": Catalogo("terabyte", "Terabyte", "www.terabyteshop.com.br",
+                         "/busca?str={q}", ".pbox, .proditem"),
+    "gigantec": Catalogo("gigantec", "Gigantec", "www.gigantec.com.br",
+                         "/catalogsearch/result/?q={q}", ".product-item, .products-grid > li.item"),
+    "powertec": Catalogo("powertec", "Powertec Gaming", "powertecgaming.com.br",
+                         "/catalogsearch/result/?q={q}", "form.product-item"),
+    "magalu": Catalogo("magalu", "Magalu", "www.magazineluiza.com.br",
+                       "/busca/{q}/", '[data-testid="product-card-container"]'),
+    "amazon": Catalogo("amazon", "Amazon", "www.amazon.com.br",
+                       "/s?k={q}", '[data-component-type="s-search-result"]'),
+    "mercadolivre": Catalogo("mercadolivre", "Mercado Livre", "lista.mercadolivre.com.br",
+                             "/{q}", ".ui-search-layout__item"),
     "kabum": kabum,
     "patoloco": patoloco,
     "itxgamer": itxgamer,

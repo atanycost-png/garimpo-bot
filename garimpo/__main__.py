@@ -241,7 +241,7 @@ class Garimpo:
         linhas = [
             f"{titulo} — {html.escape(p.nome)}",
             f"<a href=\"{html.escape(o.url)}\">{html.escape(o.name[:120])}</a>",
-            (f"💸 {brl(o.price_avista)} no PIX  (a loja não informa o preço no cartão)" if o.so_pix
+            (f"💸 {brl(o.price_avista)} à vista (parcelamento não confirmado)" if o.so_pix
              else f"💳 {brl(o.price_parcelado)} parcelado  |  💸 {brl(o.price_avista)} à vista"),
             f"🏪 {html.escape(o.store)} — {vendedor}",
         ]
@@ -266,7 +266,7 @@ class Garimpo:
             return f"{' / '.join(partes)} ({rotulo})" if partes else None
 
         linhas = [x for x in (par(lim.alvo_parcelado, lim.teto_parcelado, "cartão"),
-                              par(lim.alvo_avista, lim.teto_avista, "PIX")) if x]
+                              par(lim.alvo_avista, lim.teto_avista, "à vista")) if x]
         return "🎯 " + (" · ".join(linhas) or "sem limites") + f" — {lim.origem}"
 
     # ---------- resumo diário ----------
@@ -292,7 +292,7 @@ class Garimpo:
             linhas.append(f"\n<b>{html.escape(p.nome)}</b>")
             best = self.db.best_on(p.key, hoje)
             if best:
-                precos = (f"{brl(best['preco_avista'])} no PIX" if best["so_pix"]
+                precos = (f"{brl(best['preco_avista'])} à vista" if best["so_pix"]
                           else f"{brl(best['preco_parcelado'])} parcelado / {brl(best['preco_avista'])} à vista")
                 linhas.append(f"Menor hoje: {precos} ({best['loja']} - {html.escape(best['vendedor'] or '')})")
             else:
@@ -360,7 +360,7 @@ def main(argv: list[str]) -> None:
         ofertas = loja.fetch(g.session, argv[3], max_pages=1)
         for o in sorted(ofertas, key=lambda o: o.preco_ref):
             flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
-            cartao = "só PIX" if o.so_pix else brl(o.price_parcelado)
+            cartao = "só à vista" if o.so_pix else brl(o.price_parcelado)
             print(f"{cartao:>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
         print(f"\n{len(ofertas)} ofertas (parcelado | à vista | vendedor | nome)")
     elif cmd == "test-telegram":
