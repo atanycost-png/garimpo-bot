@@ -7,6 +7,7 @@ Uso:
   python -m garimpo stats [dias]   # mín / p25 / mediana dos menores preços diários
   python -m garimpo resumo         # manda o resumo do dia no Telegram agora
   python -m garimpo test-telegram  # manda uma mensagem de teste
+  python -m garimpo descobrir <loja> "<termo>"  # consulta manual em agregadores
   python -m garimpo testar <loja> "<termo>"  # mostra tudo que a loja devolve (sem filtros)
 """
 from __future__ import annotations
@@ -380,14 +381,21 @@ def main(argv: list[str]) -> None:
     )
     cmd = argv[1] if len(argv) > 1 else "run"
     if cmd == "descobrir":
-        from .descoberta import magalu
-        if len(argv) != 4 or argv[2] != "magalu" or not argv[3].strip():
-            sys.exit('Uso: python -m garimpo descobrir magalu "termo"')
+        from .descoberta import PROMOBIT, magalu, promobit
+        lojas = ["magalu", *PROMOBIT]
+        if len(argv) != 4 or argv[2] not in lojas or not argv[3].strip():
+            sys.exit(f'Uso: python -m garimpo descobrir <{"|".join(lojas)}> "termo"')
+        loja, termo = argv[2], argv[3].strip()
+        fonte = "Zoom" if loja == "magalu" else "Promobit"
         try:
-            itens = magalu(argv[3].strip(), HEADERS)
+            itens = magalu(termo, HEADERS) if loja == "magalu" else promobit(loja, termo, HEADERS)
         except (ValueError, requests.RequestException) as exc:
-            sys.exit(f"Zoom: consulta não concluída: {exc}")
-        print("Magalu via Zoom | preço anunciado, vendedor e estoque não confirmados na loja")
+            sys.exit(f"{fonte}: consulta não concluída: {exc}")
+        print(f"{loja} via {fonte} | preço anunciado, vendedor e estoque não confirmados na loja")
+        if loja in PROMOBIT:
+            print("Publicações de até 96 h. Busca vazia não confirma falta de estoque.")
+        else:
+            print("Data de atualização do preço não confirmada pelo Zoom.")
         for preco, nome, link in itens:
             print(f"{brl(preco)} | {nome} | {link}")
         print(f"Candidatos na primeira página: {len(itens)}. Sem histórico ou alertas.")

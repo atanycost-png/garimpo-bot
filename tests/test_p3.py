@@ -28,3 +28,32 @@ class Descoberta(unittest.TestCase):
         with patch("requests.get", return_value=Mock(text="<title>Aviso</title>")):
             with self.assertRaisesRegex(SystemExit, "Zoom"):
                 main(["garimpo", "descobrir", "magalu", "ssd"])
+
+    def test_promobit_filtra_publicacoes(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        o = dict(offerId=25, offerStatusName="APPROVED", offerPriceType="NORMAL",
+                 offerPrice=500, offerTitle="Memória DDR5", offerSlug="memoria-25",
+                 storeDomain="terabyteshop.com.br", offerCoupon="CUPOM10",
+                 offerPublished=(now - timedelta(hours=2)).isoformat())
+        invalid = [dict(offerStatusName="FINISHED"), dict(offerStatusName="RESTRICTED"),
+                   dict(storeDomain="outra.com.br"), dict(offerPrice=0), dict(offerTitle="GPU"),
+                   dict(offerPublished=(now - timedelta(days=5)).isoformat()),
+                   dict(offerPublished=(now + timedelta(hours=1)).isoformat()),
+                   dict(offerPublished="inválido"), dict(offerSlug="../outro"), dict(offerPriceType="FREE")]
+        hits = [o, o] + [dict(o, offerId=i, **fields) for i, fields in enumerate(invalid, 100)]
+        data = {"props": {"pageProps": {"serverOffers": {"offers": hits}}}}
+        resp = Mock(text=f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>')
+        with patch("requests.get", return_value=resp), patch("garimpo.__main__.Garimpo") as bot, \
+                patch("builtins.print") as output:
+            main(["garimpo", "descobrir", "terabyte", "memoria ddr5"])
+        bot.assert_not_called()
+        result = str(output.call_args_list)
+        self.assertEqual(result.count("/oferta/"), 1)
+        self.assertIn("CUPOM10", result)
+        self.assertIn("500,00", result)
+
+    def test_promobit_estrutura_invalida(self):
+        with patch("requests.get", return_value=Mock(text="<html></html>")):
+            with self.assertRaisesRegex(SystemExit, "Promobit"):
+                main(["garimpo", "descobrir", "pichau", "ssd"])

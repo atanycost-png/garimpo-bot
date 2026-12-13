@@ -187,10 +187,16 @@ Requer a configuração básica do Compose (`.env` e `config.yaml` existentes). 
 docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p2.sh 2>&1 | tee teste-p2.txt
 ```
 
-## P3 experimental: descoberta manual da Magalu
+## P3 experimental: descoberta manual
 
 ```sh
 python -m garimpo descobrir magalu "rtx 5060 ti"
+python -m garimpo descobrir terabyte "memoria"
+python -m garimpo descobrir pichau "radeon"
+python -m garimpo descobrir mercadolivre "smart tv"
 ```
 
-Consulta apenas a primeira página do Zoom, sem abrir o banco, carregar `config.yaml` ou enviar Telegram. Exibe anúncios identificados como Magazine Luiza e não classificados como marketplace pelo agregador. Remove repetições pelo identificador da oferta no Zoom. A pesquisa é bruta, sem filtro de VRAM. Não confirma vendedor, estoque ou forma de pagamento na loja. Um resultado vazio não significa falta de estoque. Não é uma loja para configurar em `buscas`.
+- **Magalu via Zoom:** primeira página de busca. Apenas anúncios atribuídos à Magazine Luiza, sem marcação de marketplace. A data de atualização não está confirmada.
+- **Terabyte, Pichau e Mercado Livre via Promobit:** primeira página de promoções de cada loja, não o catálogo. O termo é filtrado localmente, ignorando acentos, espaços e pontuação. Só entram publicações com até 96 horas, data válida, domínio correspondente, preço positivo do tipo NORMAL e status APPROVED, RECENTS ou TOP_OFFER. A data é de publicação, não de verificação do preço. Cupons são exibidos sem aplicar descontos extras.
+
+O comando não carrega `config.yaml`, não abre o banco e não envia Telegram. Não usa o filtro de VRAM. Elimina repetições por ID da oferta na mesma fonte, não por produto entre lojas. Confirme preço, vendedor, estoque e condições de pagamento na loja. Busca vazia não significa esgotamento. Esses agregadores não são fontes de monitoramento automático em `buscas`.
