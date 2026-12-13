@@ -18,7 +18,12 @@ geral:
 # Preços: "parcelado" = cartão sem juros; "avista" = PIX.
 # Alvo = bom negócio (alerta 🔥). Teto = preço máximo aceitável (alerta ✅).
 #
-# Lojas disponíveis: kabum, pichau
+# Fontes disponíveis:
+#   kabum       -> busca/código direto na KaBuM
+#   pichau      -> busca direto na Pichau (ela costuma bloquear servidores com erro 403)
+#   gpubipolar  -> planilha pública do GPU Bipolar: PLACAS DE VÍDEO de ~19 lojas.
+#                  O "termo" é o nome da aba: "GPU NVIDIA" ou "GPU AMD".
+#                  Se a mesma loja também for lida direto (ex.: kabum), a cópia da planilha é ignorada.
 #
 # Campos de cada produto:
 #   nome:      nome que aparece nos alertas
@@ -46,6 +51,16 @@ produtos:
     vendedores: todos
     alvo_parcelado: 350
     teto_parcelado: 450
+
+  # exemplo-placa-de-video:
+  #   nome: Placa de vídeo X
+  #   buscas:
+  #     kabum: ["nome da placa"]
+  #     gpubipolar: ["GPU NVIDIA"]     # ou "GPU AMD"
+  #   incluir: ['^(placa de v[ií]deo|gpu)', 'modelo']
+  #   excluir: ['pc gamer']
+  #   alvo_parcelado: 1000
+  #   teto_parcelado: 1200
 
   # exemplo-por-codigo:
   #   nome: Produto específico
