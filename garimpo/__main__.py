@@ -3,6 +3,7 @@
 Uso:
   python -m garimpo run            # roda para sempre (intervalo do config)
   python -m garimpo once           # uma rodada só (bom para testar)
+  python -m garimpo saude          # últimas coletas por loja e produto
   python -m garimpo stats [dias]   # mín / p25 / mediana dos menores preços diários
   python -m garimpo resumo         # manda o resumo do dia no Telegram agora
   python -m garimpo test-telegram  # manda uma mensagem de teste
@@ -146,25 +147,39 @@ class Garimpo:
                 log.warning("Loja '%s' ainda não implementada, ignorando", loja)
 
         vistos: dict[tuple[str, str], Offer] = {}
-        falharam: set[str] = set()
+        erros: dict[str, Exception] = {}
+        com_resultado: set[str] = set()
         self.lojas_ok: set[str] = set()  # lojas que responderam em TODAS as consultas deste produto
         for loja, tarefa in tarefas:
             if time.time() < self.pausada_ate.get(loja, 0):
-                falharam.add(loja)
                 continue
             try:
                 ofertas = tarefa()
-                self._ok(loja)
             except Exception as e:  # noqa: BLE001
                 self._falhou(loja, e)
-                falharam.add(loja)
+                erros[loja] = e
                 continue
             self.lojas_ok.add(loja)
+            if ofertas:
+                com_resultado.add(loja)
             for o in ofertas:
                 if produto.matches(o):
                     vistos[(o.store, o.code)] = o
             time.sleep(random.uniform(1, 3))
-        self.lojas_ok -= falharam
+        for loja in self.lojas_ok | erros.keys():
+            erro = erros.get(loja)
+            motivo = None
+            if erro is not None:
+                codigo = getattr(getattr(erro, "response", None), "status_code", None)
+                motivo = f"HTTP {codigo}" if codigo else type(erro).__name__
+                estado = "bloqueado" if is_block(erro) else "erro"
+                if loja in self.lojas_ok:
+                    estado = "parcial"
+            else:
+                self._ok(loja)
+                estado = "ok" if loja in com_resultado else "vazio"
+            self.db.registrar_saude(produto.key, loja, estado, motivo)
+        self.lojas_ok.difference_update(erros)
         return list(vistos.values())
 
     def _ok(self, loja: str) -> None:
@@ -324,6 +339,19 @@ class Garimpo:
             espera = intervalo * random.uniform(0.85, 1.15) - (time.time() - inicio)
             time.sleep(max(15, espera))
 
+    def print_saude(self) -> None:
+        def data(ts):
+            return time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(ts)) if ts is not None else "nunca"
+
+        rows = self.db.saude()
+        if not rows:
+            print("Sem coletas registradas. Execute once ou run.")
+        for row in rows:
+            motivo = f" ({row['motivo']})" if row["motivo"] else ""
+            print(f"{row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
+                  f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
+                  f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
+
     def print_stats(self, dias: int) -> None:
         for p in self.produtos:
             s = self.db.stats(p.key, dias)
@@ -356,6 +384,8 @@ def main(argv: list[str]) -> None:
         g.loop()
     elif cmd == "once":
         g.rodada()
+    elif cmd == "saude":
+        g.print_saude()
     elif cmd == "stats":
         g.print_stats(int(argv[2]) if len(argv) > 2 else 30)
     elif cmd == "resumo":

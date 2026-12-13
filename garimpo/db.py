@@ -22,6 +22,18 @@ CREATE TABLE IF NOT EXISTS observacoes (
 );
 CREATE INDEX IF NOT EXISTS idx_obs_prod_dia ON observacoes(produto, dia);
 
+CREATE TABLE IF NOT EXISTS saude_lojas (
+    produto TEXT NOT NULL,
+    loja TEXT NOT NULL,
+    tentativa INTEGER NOT NULL,
+    sucesso INTEGER,
+    estado TEXT NOT NULL,
+    motivo TEXT,
+    falhas INTEGER NOT NULL,
+    consecutivas INTEGER NOT NULL,
+    PRIMARY KEY (produto, loja)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -47,6 +59,27 @@ class DB:
         if "so_pix" not in colunas:  # bancos criados antes dessa coluna existir
             self.conn.execute("ALTER TABLE observacoes ADD COLUMN so_pix INTEGER NOT NULL DEFAULT 0")
             self.conn.commit()
+
+    def registrar_saude(self, produto: str, loja: str, estado: str, motivo: str | None) -> None:
+        agora = int(time.time())
+        falha = int(estado not in ("ok", "vazio"))
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO saude_lojas
+                   (produto, loja, tentativa, sucesso, estado, motivo, falhas, consecutivas)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(produto, loja) DO UPDATE SET
+                     tentativa=excluded.tentativa, estado=excluded.estado, motivo=excluded.motivo,
+                     sucesso=COALESCE(excluded.sucesso, saude_lojas.sucesso),
+                     falhas=saude_lojas.falhas + excluded.falhas,
+                     consecutivas=CASE WHEN excluded.falhas=0 THEN 0 ELSE saude_lojas.consecutivas+1 END""",
+                (produto, loja, agora, None if falha else agora, estado, motivo, falha, falha),
+            )
+
+    def saude(self) -> list[dict]:
+        cur = self.conn.cursor()
+        cur.row_factory = sqlite3.Row
+        return [dict(row) for row in cur.execute("SELECT * FROM saude_lojas ORDER BY loja, produto")]
 
     def save(self, produto: str, offers: list[Offer], ts: float | None = None) -> None:
         ts = int(ts or time.time())
