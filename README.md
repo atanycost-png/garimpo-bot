@@ -123,3 +123,7 @@ python -m unittest discover -s tests -v
 ## Uso responsável
 
 Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minuto (trava no código), e o padrão é 3 minutos. Quando uma loja bloqueia, o Garimpo recua sozinho.
+
+## Licença
+
+[MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de copyright.
