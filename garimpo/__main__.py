@@ -379,6 +379,19 @@ def main(argv: list[str]) -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd == "descobrir":
+        from .descoberta import magalu
+        if len(argv) != 4 or argv[2] != "magalu" or not argv[3].strip():
+            sys.exit('Uso: python -m garimpo descobrir magalu "termo"')
+        try:
+            itens = magalu(argv[3].strip(), HEADERS)
+        except (ValueError, requests.RequestException) as exc:
+            sys.exit(f"Zoom: consulta não concluída: {exc}")
+        print("Magalu via Zoom | preço anunciado, vendedor e estoque não confirmados na loja")
+        for preco, nome, link in itens:
+            print(f"{brl(preco)} | {nome} | {link}")
+        print(f"Candidatos na primeira página: {len(itens)}. Sem histórico ou alertas.")
+        return
     g = Garimpo(
         os.environ.get("CONFIG", "config.yaml"),
         os.environ.get("DB_PATH", "data/garimpo.db"),

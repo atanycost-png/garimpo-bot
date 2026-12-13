@@ -186,3 +186,11 @@ Requer a configuração básica do Compose (`.env` e `config.yaml` existentes). 
 ```sh
 docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p2.sh 2>&1 | tee teste-p2.txt
 ```
+
+## P3 experimental: descoberta manual da Magalu
+
+```sh
+python -m garimpo descobrir magalu "rtx 5060 ti"
+```
+
+Consulta apenas a primeira página do Zoom, sem abrir o banco, carregar `config.yaml` ou enviar Telegram. Exibe anúncios identificados como Magazine Luiza e não classificados como marketplace pelo agregador. Remove repetições pelo identificador da oferta no Zoom. A pesquisa é bruta, sem filtro de VRAM. Não confirma vendedor, estoque ou forma de pagamento na loja. Um resultado vazio não significa falta de estoque. Não é uma loja para configurar em `buscas`.
