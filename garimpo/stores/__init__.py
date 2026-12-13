@@ -1,5 +1,6 @@
 from . import itxgamer, kabum, patoloco, pichau
 from .dooca import DoocaStore
+from .linx import LinxStore
 from .vtex import VtexStore
 
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
@@ -8,6 +9,7 @@ STORES = {
     "kabum": kabum,
     "patoloco": patoloco,
     "itxgamer": itxgamer,
+    "inpower": LinxStore("inpower", "https://www.inpower.com.br", "Inpower"),
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
     "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),

@@ -625,3 +625,51 @@ class TestItxGamer(unittest.TestCase):
         self.assertEqual(self.paginas, 8)
         self.assertEqual(itxgamer.search_url("rtx 5060 ti", 2),
                          "https://www.itxgamer.com.br/busca/rtx%205060%20ti?qtdPag=48&pag=2")
+
+
+# ---------------------------------------------------------------- Inpower
+from garimpo.stores import linx  # noqa: E402
+
+
+def linx_item(pid, nome, slug, pix, cartao, disp="I"):
+    li_cls = "col" if disp == "I" else "col not-purchasable"
+    return (
+        f'<li class="product-{pid} {li_cls}"><div class="product-line" data-availability="{disp}" data-brand="X" data-product-id="{pid}">'
+        f'<a class="link-product relative" href="/{slug}"><h3>{nome}</h3>'
+        '<div class="info"><div class="price"><div class="priceContainer">'
+        f'<small class="savings"><span class="instant-price"><b>R$ {pix}</b></span></small>'
+        f'<small class="savings"><strong class="sale-price hassavings"><span>R$ {cartao}</span></strong></small>'
+        '</div></div></div></a></div></li>'
+    )
+
+
+INPOWER_HTML = (
+    '<html><body><form action="/pesquisa" method="get"><input name="t"></form><ul>'
+    + linx_item(1158767, "Placa de Video Galax GeForce RTX 5060 TI 1-CLICK OC 16GB GDDR7",
+                "placa-de-video-galax-5060-ti-16gb", "4.049,91", "4.499,90", disp="O")
+    + linx_item(55, "Placa de Vídeo Galax GeForce RTX 3050 6GB", "galax-3050", "1.799,10", "1.999,00")
+    + '</ul><a href="/pesquisa?t=x&pg=2">2</a><a href="/pesquisa?t=x&pg=7">7</a></body></html>'
+)
+
+
+class TestInpower(unittest.TestCase):
+    def setUp(self):
+        ofertas, self.paginas = linx.parse_search_html(INPOWER_HTML, "inpower", "https://www.inpower.com.br", "Inpower")
+        self.ofertas = {o.code: o for o in ofertas}
+
+    def test_precos(self):
+        o = self.ofertas["55"]
+        self.assertEqual((o.price_avista, o.price_parcelado), (1799.10, 1999.00))
+        self.assertEqual(o.url, "https://www.inpower.com.br/galax-3050")
+        self.assertEqual(o.seller, "Inpower")
+        self.assertTrue(o.available)
+
+    def test_esgotado_mostra_preco_antigo_mas_nao_conta(self):
+        o = self.ofertas["1158767"]
+        self.assertFalse(o.available)
+        self.assertEqual(o.price_avista, 4049.91)
+
+    def test_paginas_e_url(self):
+        self.assertEqual(self.paginas, 7)
+        loja = linx.LinxStore("inpower", "https://www.inpower.com.br")
+        self.assertEqual(loja.search_url("rtx 5060", 2), "https://www.inpower.com.br/pesquisa?t=rtx+5060&pg=2")
