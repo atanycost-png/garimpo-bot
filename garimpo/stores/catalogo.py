@@ -28,7 +28,7 @@ def amount(value):
 def magento_prices(card):
     pix = money(card.select_one(".m2c-classic-pix-price, .price-boleto, .price-pix, .pix-price"))
     regular = money(card.select_one(".m2c-classic-regular-price"))
-    widget = card.select_one("[data-mage2-installments-price]")
+    widget = card if card.has_attr("data-mage2-installments-price") else card.select_one("[data-mage2-installments-price]")
     if widget:
         base = amount(widget["data-mage2-installments-price"])
         config = json.loads(widget.get("data-mage2-installments-config") or "{}")
@@ -126,3 +126,37 @@ class Catalogo:
             available=not re.search(r"esgotad|indisponível|fora de estoque|avise-me|sem estoque", text(card), re.I),
             openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine\b", name, re.I)),
         )
+
+class Powertec(Catalogo):
+    def fetch_product(self, session, code):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.html)?", str(code)):
+            raise ValueError("Powertec: identificador inválido")
+        url = f"{self.base}/{code}"
+        response = session.get(url, timeout=30, allow_redirects=False)
+        response.raise_for_status()
+        if response.status_code != 200:
+            raise ValueError("Powertec: produto redirecionado ou indisponível")
+        soup = BeautifulSoup(response.text, "html.parser")
+        name = text(soup.select_one("h1"))
+        # Só considerar o produto principal, nunca os cards de recomendação.
+        stock = None
+        for script in soup.select('script[type="application/ld+json"]'):
+            data = json.loads(script.get_text())
+            nodes = data if isinstance(data, list) else data.get("@graph", [data])
+            for node in nodes:
+                if node.get("@type") == "Product":
+                    stock = node.get("offers", {}).get("availability", "").split("/")[-1]
+                    break
+            if stock:
+                break
+        if stock in ("OutOfStock", "Discontinued", "SoldOut"):
+            return []
+        widget = soup.select_one('[data-mage2-installments-is-pdp="1"]')
+        if not name or stock != "InStock" or not widget or not widget.get("data-mage2-installments-product-id"):
+            raise ValueError("Powertec: não foi possível confirmar produto e estoque")
+        pix, regular = magento_prices(widget)
+        if not pix:
+            raise ValueError("Powertec: preço do produto ausente")
+        return [Offer(self.key, str(widget["data-mage2-installments-product-id"]), name, url,
+                      self.label, True, pix, regular or pix, True, so_pix=not regular,
+                      openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine\b", name, re.I)))]

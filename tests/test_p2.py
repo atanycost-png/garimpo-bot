@@ -43,3 +43,23 @@ class P2(unittest.TestCase):
             self.assertIn("5.899,99 à vista (amazon", msg)
             self.assertIn("6.599,00 parcelado (kabum", msg)
         self.assertIn("A&amp;B", self.tg.send.call_args.args[0])
+    @patch("garimpo.__main__.time.sleep")
+    def test_urls(self, sleep):
+        p = Product("disco", "SSD", [], urls=["https://www.kabum.com.br/produto/123/ssd?ref=x",
+                                              "https://powertecgaming.com.br/ssd-adata?utm=1"],
+                    codigos={"kabum": [123]})
+        kabum = '<script id="__NEXT_DATA__">{"props":{"pageProps":{"product":{"id":123,"title":"SSD","available":true,"prices":{"price":500}}}}}</script>'
+        power = """<h1>SSD Adata</h1>
+            <script type="application/ld+json">{"@graph":[{"@type":"Product","offers":{"availability":"https://schema.org/InStock"}}]}</script>
+            <div data-mage2-installments-product-id="100" data-mage2-installments-price="681.18"
+             data-mage2-installments-is-pdp="1" data-mage2-installments-config='{"discounts":[{"title":"Pix","percentage":15}],"interestRates":[]}'></div>"""
+        with patch.object(self.g.session, "get", side_effect=[Mock(text=kabum), Mock(text=power, status_code=200)]) as get:
+            itens = self.g.coletar(p)
+            self.assertEqual([x.args[0] for x in get.call_args_list],
+                             ["https://www.kabum.com.br/produto/123", "https://powertecgaming.com.br/ssd-adata"])
+        self.assertEqual([(o.store, o.code, o.price_avista) for o in itens],
+                         [("kabum", "123", 500), ("powertec", "100", 579)])
+        for url in ["http://localhost/", "https://powertecgaming.com.br@evil.com/ssd",
+                    "https://www.kabum.com.br/busca/ssd", "https://powertecgaming.com.br/../x"]:
+            with self.assertRaises(ValueError):
+                Product("x", "x", [], urls=[url])

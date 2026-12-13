@@ -1,5 +1,5 @@
 from . import fgtec, itxgamer, kabum, patoloco, pichau
-from .catalogo import Catalogo
+from .catalogo import Catalogo, Powertec
 from .dooca import DoocaStore
 from .fbits import FbitsStore
 from .linx import LinxStore
@@ -9,7 +9,7 @@ from .vtex import VtexStore
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
 # (e, opcionalmente, fetch_product(session, codigo))
 STORES = {
-    "powertec": Catalogo("powertec", "Powertec Gaming", "powertecgaming.com.br",
+    "powertec": Powertec("powertec", "Powertec Gaming", "powertecgaming.com.br",
                          "/catalogsearch/result/?q={q}", "form.product-item, div.product-item"),
     "amazon": Catalogo("amazon", "Amazon", "www.amazon.com.br",
                        "/s?k={q}", '[data-component-type="s-search-result"]'),

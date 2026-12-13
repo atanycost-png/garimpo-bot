@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
 
@@ -76,8 +77,29 @@ class Product:
 
     gpu: str | None = None
     vram_gb: int | None = None
+    urls: list[str] = field(default_factory=list)
 
     def __post_init__(self):
+        # Converter apenas URLs reconhecidas em IDs. O adaptador reconstrói o destino.
+        if not isinstance(self.urls, list):
+            raise ValueError(f"{self.key}: urls deve ser uma lista")
+        self.codigos = {k: list(v) for k, v in self.codigos.items()}
+        for raw in self.urls:
+            url = urlsplit(raw if isinstance(raw, str) else "")
+            match = None
+            loja = None
+            if url.scheme == "https":
+                if url.netloc.lower() in ("kabum.com.br", "www.kabum.com.br"):
+                    match = re.fullmatch(r"/produto/([0-9]+)(?:/[^/]*)?/?", url.path)
+                    loja = "kabum"
+                elif url.netloc.lower() == "powertecgaming.com.br":
+                    match = re.fullmatch(r"/([a-zA-Z0-9_-]+(?:\.html)?)/?", url.path)
+                    loja = "powertec"
+            if not loja or not match:
+                raise ValueError(f"{self.key}: URL inválida; use página HTTPS de produto KaBuM ou Powertec")
+            codes = self.codigos.setdefault(loja, [])
+            if match[1] not in map(str, codes):
+                codes.append(match[1])
         if self.gpu is not None and (not isinstance(self.gpu, str) or not _GPU.fullmatch(self.gpu)):
             raise ValueError(f"{self.key}: modelo de gpu inválido (ex.: RTX 5060 Ti)")
         if self.vram_gb is not None and (not self.gpu or type(self.vram_gb) is not int or self.vram_gb <= 0):
