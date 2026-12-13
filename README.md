@@ -5,7 +5,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🔎 Busca os produtos por termo ou por código. Filtros por regex descartam o que não interessa (outros modelos, kits, acessórios), e itens esgotados ficam de fora.
 - 💳 Guarda o preço **à vista (PIX)** e o **parcelado sem juros**, e considera as ofertas relâmpago.
 - 🎯 Calcula **alvo** e **teto** sozinho a partir do histórico: p25 e mediana dos menores preços de cada dia.
-- 🔔 Alerta sem spam: o mesmo item só gera um novo alerta se o preço cair mais 1%.
+- 🔔 Alerta sem spam: o mesmo item só gera um novo alerta se o preço cair mais 1%, se voltar ao estoque ou se cair de novo depois de ter subido acima do teto.
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 

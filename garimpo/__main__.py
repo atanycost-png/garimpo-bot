@@ -14,6 +14,7 @@ import html
 import logging
 import os
 import random
+import re
 import sys
 import time
 
@@ -50,9 +51,35 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
             "(se aparecer uma PASTA config.yaml, apague com `rmdir config.yaml` e copie de novo)"
         )
     with open(path, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-    produtos = [Product(key=k, **v) for k, v in (cfg.get("produtos") or {}).items()]
+        cfg = yaml.safe_load(f) or {}
+    produtos = []
+    for chave, campos in (cfg.get("produtos") or {}).items():
+        try:
+            p = Product(key=chave, **(campos or {}))
+            for padrao in p.incluir + p.excluir:
+                re.compile(padrao)
+        except TypeError as e:
+            sys.exit(f"config.yaml: produto '{chave}' tem um campo desconhecido ou faltando ({e})")
+        except re.error as e:
+            sys.exit(f"config.yaml: produto '{chave}' tem uma expressão regular inválida: {padrao!r} ({e})")
+        except ValueError as e:
+            sys.exit(f"config.yaml: {e}")
+        produtos.append(p)
     return cfg.get("geral") or {}, produtos
+
+
+def hora_config(valor) -> str | None:
+    """Normaliza o horário do config para "HH:MM".
+
+    O YAML lê `21:00` sem aspas como o número 1260 (base 60), e "9:00" sem o zero
+    quebraria a comparação de texto; aqui os dois viram "21:00" / "09:00".
+    """
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, int):
+        return f"{valor // 60:02d}:{valor % 60:02d}"
+    h, _, m = str(valor).strip().partition(":")
+    return f"{int(h):02d}:{int(m or 0):02d}"
 
 
 def is_block(err: Exception) -> bool:
@@ -76,6 +103,7 @@ class Garimpo:
         self.falhas: dict[str, int] = {}
         self.bloqueios: dict[str, int] = {}
         self.pausada_ate: dict[str, float] = {}
+        self.lojas_ok: set[str] = set()
 
     # ---------- limites (manuais ou automáticos) ----------
     def limits(self, p: Product) -> Limits:
@@ -114,19 +142,25 @@ class Garimpo:
                 log.warning("Loja '%s' ainda não implementada, ignorando", loja)
 
         vistos: dict[tuple[str, str], Offer] = {}
+        falharam: set[str] = set()
+        self.lojas_ok: set[str] = set()  # lojas que responderam em TODAS as consultas deste produto
         for loja, tarefa in tarefas:
             if time.time() < self.pausada_ate.get(loja, 0):
+                falharam.add(loja)
                 continue
             try:
                 ofertas = tarefa()
                 self._ok(loja)
             except Exception as e:  # noqa: BLE001
                 self._falhou(loja, e)
+                falharam.add(loja)
                 continue
+            self.lojas_ok.add(loja)
             for o in ofertas:
                 if produto.matches(o):
                     vistos[(o.store, o.code)] = o
             time.sleep(random.uniform(1, 3))
+        self.lojas_ok -= falharam
         return list(vistos.values())
 
     def _ok(self, loja: str) -> None:
@@ -156,6 +190,7 @@ class Garimpo:
     def rodada(self) -> None:
         for p in self.produtos:
             ofertas = self.coletar(p)
+            self._rearmar_sumidos(p, ofertas)
             if not ofertas:
                 log.info("[%s] nenhuma oferta encontrada", p.key)
                 continue
@@ -173,6 +208,8 @@ class Garimpo:
             for o in sorted(ofertas, key=lambda o: o.preco_ref):
                 nivel = level(o, lim)
                 if not nivel:
+                    # subiu acima do teto: se voltar a cair, avisa de novo
+                    self.db.clear_alerts(p.key, o.store, o.code)
                     continue
                 if nivel == "teto" and not self.geral.get("alertar_teto", True):
                     continue
@@ -182,8 +219,19 @@ class Garimpo:
                 recorde = not o.so_pix and menor_antes is not None and o.price_parcelado < menor_antes
                 self.tg.send(self._mensagem(p, o, nivel, recorde, lim))
                 self.db.mark_alert(p.key, o, nivel, o.preco_ref)
+                if nivel == "alvo":
+                    # evita um "abaixo do teto" depois, quando o preço SUBIR do alvo para a faixa do teto
+                    self.db.mark_alert(p.key, o, "teto", o.preco_ref)
 
         self.talvez_resumo()
+
+    def _rearmar_sumidos(self, p: Product, ofertas: list[Offer]) -> None:
+        """Itens que já geraram alerta e sumiram (esgotaram) numa loja que respondeu
+        normalmente voltam a poder alertar quando reaparecerem."""
+        presentes = {(o.store, o.code) for o in ofertas}
+        for loja, codigo in self.db.alerted_items(p.key) - presentes:
+            if loja in self.lojas_ok:
+                self.db.clear_alerts(p.key, loja, codigo)
 
     def _mensagem(self, p: Product, o: Offer, nivel: str, recorde: bool, lim: Limits) -> str:
         titulo = "🔥 <b>PREÇO ALVO</b>" if nivel == "alvo" else "✅ <b>Abaixo do teto</b>"
@@ -223,14 +271,18 @@ class Garimpo:
 
     # ---------- resumo diário ----------
     def talvez_resumo(self) -> None:
-        hora = self.geral.get("resumo_diario")  # ex.: "21:00"
+        hora = hora_config(self.geral.get("resumo_diario"))  # ex.: "21:00"
         if not hora:
             return
         hoje = time.strftime("%Y-%m-%d")
-        if time.strftime("%H:%M") < str(hora) or self.db.get_meta("ultimo_resumo") == hoje:
+        if time.strftime("%H:%M") < hora or self.db.get_meta("ultimo_resumo") == hoje:
             return
         self.enviar_resumo()
         self.db.set_meta("ultimo_resumo", hoje)
+        dias = int(self.geral.get("historico_dias", 365))
+        apagadas = self.db.prune(dias)
+        if apagadas:
+            log.info("Histórico: %d observações com mais de %d dias apagadas", apagadas, dias)
 
     def enviar_resumo(self) -> None:
         hoje = time.strftime("%Y-%m-%d")

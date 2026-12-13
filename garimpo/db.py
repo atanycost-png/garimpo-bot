@@ -77,6 +77,23 @@ class DB:
         )
         self.conn.commit()
 
+    def clear_alerts(self, produto: str, loja: str, codigo: str) -> None:
+        self.conn.execute(
+            "DELETE FROM alertas WHERE produto=? AND loja=? AND codigo=?", (produto, loja, codigo)
+        )
+        self.conn.commit()
+
+    def alerted_items(self, produto: str) -> set[tuple[str, str]]:
+        rows = self.conn.execute("SELECT DISTINCT loja, codigo FROM alertas WHERE produto=?", (produto,))
+        return {(r[0], r[1]) for r in rows}
+
+    def prune(self, dias: int) -> int:
+        """Apaga observações mais antigas que `dias` dias. Retorna quantas linhas saíram."""
+        limite = time.strftime("%Y-%m-%d", time.localtime(time.time() - dias * 86400))
+        cur = self.conn.execute("DELETE FROM observacoes WHERE dia < ?", (limite,))
+        self.conn.commit()
+        return cur.rowcount
+
     def get_meta(self, chave: str) -> str | None:
         row = self.conn.execute("SELECT valor FROM meta WHERE chave=?", (chave,)).fetchone()
         return row[0] if row else None
@@ -119,7 +136,9 @@ class DB:
         parcelado = [r[2] for r in rows if r[2] is not None] or avista
 
         def p25(v):
-            return statistics.quantiles(v, n=4)[0] if len(v) >= 2 else v[0]
+            # "inclusive": o resultado fica sempre entre o menor e o maior valor
+            # (o método padrão extrapola e pode dar um alvo abaixo de qualquer preço já visto)
+            return statistics.quantiles(v, n=4, method="inclusive")[0] if len(v) >= 2 else v[0]
 
         return {
             "dias_com_dados": len(rows),

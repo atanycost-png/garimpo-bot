@@ -28,6 +28,6 @@ def get_store(nome: str):
         return STORES[nome]
     if nome.startswith("vtex:"):
         dominio = nome.split(":", 1)[1]
-        STORES[nome] = VtexStore(dominio, dominio)
+        STORES[nome] = VtexStore(nome, dominio)
         return STORES[nome]
     return None

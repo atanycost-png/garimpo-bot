@@ -7,6 +7,7 @@ geral:
   paginas: 2                # páginas de busca por termo
   alertar_teto: true        # false = só avisa quando bater o ALVO
   resumo_diario: "21:00"    # resumo no Telegram todo dia nesse horário (apague a linha para desligar)
+  historico_dias: 365       # observações mais antigas que isso são apagadas (uma vez por dia)
 
   # Alvo e teto automáticos: com pelo menos `auto_min_dias` dias de histórico,
   # o Garimpo usa os MENORES preços de cada dia dos últimos `auto_dias` dias:

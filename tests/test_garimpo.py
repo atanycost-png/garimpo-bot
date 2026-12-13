@@ -864,3 +864,123 @@ class TestSoPix(unittest.TestCase):
         self.assertEqual(db.conn.execute("SELECT COUNT(*) FROM observacoes WHERE so_pix=0").fetchone()[0], 2)
         db.conn.close()
         tmp.cleanup()
+
+
+# ------------------------------------------------- correções da revisão
+class TestRevisao(unittest.TestCase):
+    def setUp(self):
+        import garimpo.__main__ as G
+        self.G = G
+        G.time.sleep = lambda s: None
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = os.path.join(self.tmp.name, "c.yaml")
+        with open(self.cfg, "w", encoding="utf-8") as f:
+            f.write("produtos:\n  rtx:\n    nome: RTX\n    buscas: {kabum: ['x']}\n    incluir: ['.']\n"
+                    "    auto: false\n    alvo_parcelado: 5000\n    teto_parcelado: 6000\n")
+        self.g = G.Garimpo(self.cfg, os.path.join(self.tmp.name, "g.db"))
+        self.enviadas = []
+        self.g.tg.send = self.enviadas.append
+        self.vitrine = []            # o que a "loja" devolve em cada rodada
+        self.falhar = False
+        self._orig = kabum.fetch
+
+        def fake_fetch(session, termo, max_pages=2):
+            if self.falhar:
+                raise ValueError("KaBuM: __NEXT_DATA__ não encontrado (página bloqueada ou layout mudou)")
+            return list(self.vitrine)
+        kabum.fetch = fake_fetch
+
+    def tearDown(self):
+        kabum.fetch = self._orig
+        self.g.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_p25_nunca_abaixo_do_minimo(self):
+        self.g.db.save("rtx", [oferta("a", 6000, 5000)], time.time() - 86400)
+        self.g.db.save("rtx", [oferta("a", 6400, 5400)])
+        s = self.g.db.stats("rtx", 30)
+        self.assertGreaterEqual(s["parcelado"]["p25"], 6000)
+
+    def test_volta_ao_estoque_alerta_de_novo(self):
+        self.vitrine = [oferta("a", 4900)]
+        self.g.rodada()
+        self.assertEqual(len(self.enviadas), 1)
+        self.vitrine = []                      # esgotou (loja respondeu normal)
+        self.g.rodada()
+        self.vitrine = [oferta("a", 4900)]     # voltou pelo mesmo preço
+        self.g.rodada()
+        self.assertEqual(len(self.enviadas), 2)
+
+    def test_loja_fora_do_ar_nao_rearma(self):
+        self.vitrine = [oferta("a", 4900)]
+        self.g.rodada()
+        self.falhar = True                     # a loja falhou: não dá pra saber se esgotou
+        self.g.rodada()
+        self.falhar = False
+        self.g.pausada_ate.clear()
+        self.g.rodada()
+        self.assertEqual(len(self.enviadas), 1)
+
+    def test_subiu_e_caiu_alerta_de_novo(self):
+        self.vitrine = [oferta("a", 5900)]
+        self.g.rodada()                        # teto
+        self.vitrine = [oferta("a", 6500)]
+        self.g.rodada()                        # acima do teto: rearma
+        self.vitrine = [oferta("a", 5900)]
+        self.g.rodada()                        # caiu de novo: avisa
+        self.assertEqual(len(self.enviadas), 2)
+
+    def test_alvo_nao_vira_teto_quando_sobe(self):
+        self.vitrine = [oferta("a", 4900)]
+        self.g.rodada()                        # alvo
+        self.vitrine = [oferta("a", 5500)]
+        self.g.rodada()                        # subiu para a faixa do teto: sem alerta
+        self.assertEqual(len(self.enviadas), 1)
+
+    def test_hora_config(self):
+        self.assertEqual(self.G.hora_config(1260), "21:00")   # YAML lê 21:00 sem aspas como 1260
+        self.assertEqual(self.G.hora_config("9:00"), "09:00")
+        self.assertEqual(self.G.hora_config("21:30"), "21:30")
+        self.assertIsNone(self.G.hora_config(None))
+
+    def test_config_invalido_mensagem_clara(self):
+        ruim = os.path.join(self.tmp.name, "ruim.yaml")
+        with open(ruim, "w", encoding="utf-8") as f:
+            f.write("produtos:\n  x:\n    nome: X\n    incluir: ['(']\n")
+        with self.assertRaises(SystemExit) as ctx:
+            self.G.load_config(ruim)
+        self.assertIn("expressão regular inválida", str(ctx.exception))
+        with open(ruim, "w", encoding="utf-8") as f:
+            f.write("produtos:\n  x:\n    nome: X\n    incluir: []\n    campo_errado: 1\n")
+        with self.assertRaises(SystemExit) as ctx:
+            self.G.load_config(ruim)
+        self.assertIn("campo desconhecido", str(ctx.exception))
+        with open(ruim, "w", encoding="utf-8") as f:
+            f.write("")
+        self.assertEqual(self.G.load_config(ruim), ({}, []))
+
+    def test_limpeza_do_historico(self):
+        self.g.db.save("rtx", [oferta("a", 6000)], time.time() - 400 * 86400)
+        self.g.db.save("rtx", [oferta("a", 6000)])
+        self.assertEqual(self.g.db.prune(365), 1)
+
+    def test_mensagem_longa_dividida(self):
+        from garimpo.telegram import Telegram
+        partes = []
+
+        class T(Telegram):
+            def __init__(self):
+                super().__init__(None, "t", "c")
+
+        t = T()
+        orig = Telegram.send
+
+        def send(self, text):
+            if len(text) > self.LIMITE:
+                return orig(self, text)
+            partes.append(text)
+            return True
+        T.send = send
+        t.send("\n".join(["linha " * 20] * 100))
+        self.assertGreater(len(partes), 1)
+        self.assertTrue(all(len(p) <= 4000 for p in partes))
