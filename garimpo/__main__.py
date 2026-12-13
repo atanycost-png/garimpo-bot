@@ -163,25 +163,25 @@ class Garimpo:
             lim = self.limits(p)  # calculado ANTES de salvar a rodada atual
             menor_antes = self.db.min_ever(p.key)
             self.db.save(p.key, ofertas)
-            melhor = min(ofertas, key=lambda o: o.price_parcelado)
+            melhor = min(ofertas, key=lambda o: (o.so_pix, o.price_parcelado))
             log.info(
                 "[%s] %d ofertas | melhor: %s parcelado / %s à vista (%s - %s) | limites %s",
                 p.key, len(ofertas), brl(melhor.price_parcelado),
                 brl(melhor.price_avista), melhor.store, melhor.seller, lim.origem,
             )
 
-            for o in sorted(ofertas, key=lambda o: o.price_parcelado):
+            for o in sorted(ofertas, key=lambda o: o.preco_ref):
                 nivel = level(o, lim)
                 if not nivel:
                     continue
                 if nivel == "teto" and not self.geral.get("alertar_teto", True):
                     continue
                 anterior = self.db.last_alert(p.key, o, nivel)
-                if anterior is not None and o.price_parcelado > anterior * (1 - QUEDA_MINIMA_REALERTA):
+                if anterior is not None and o.preco_ref > anterior * (1 - QUEDA_MINIMA_REALERTA):
                     continue
-                recorde = menor_antes is not None and o.price_parcelado < menor_antes
+                recorde = not o.so_pix and menor_antes is not None and o.price_parcelado < menor_antes
                 self.tg.send(self._mensagem(p, o, nivel, recorde, lim))
-                self.db.mark_alert(p.key, o, nivel, o.price_parcelado)
+                self.db.mark_alert(p.key, o, nivel, o.preco_ref)
 
         self.talvez_resumo()
 
@@ -193,7 +193,8 @@ class Garimpo:
         linhas = [
             f"{titulo} — {html.escape(p.nome)}",
             f"<a href=\"{html.escape(o.url)}\">{html.escape(o.name[:120])}</a>",
-            f"💳 {brl(o.price_parcelado)} parcelado  |  💸 {brl(o.price_avista)} à vista",
+            (f"💸 {brl(o.price_avista)} no PIX  (a loja não informa o preço no cartão)" if o.so_pix
+             else f"💳 {brl(o.price_parcelado)} parcelado  |  💸 {brl(o.price_avista)} à vista"),
             f"🏪 {html.escape(o.store)} — {vendedor}",
         ]
         if o.promo:
@@ -208,12 +209,17 @@ class Garimpo:
 
     @staticmethod
     def _linha_limites(lim: Limits) -> str:
-        partes = []
-        if lim.alvo_parcelado:
-            partes.append(f"alvo {brl(lim.alvo_parcelado)}")
-        if lim.teto_parcelado:
-            partes.append(f"teto {brl(lim.teto_parcelado)}")
-        return "🎯 " + (" / ".join(partes) or "sem limites") + f" (parcelado, {lim.origem})"
+        def par(alvo, teto, rotulo):
+            partes = []
+            if alvo:
+                partes.append(f"alvo {brl(alvo)}")
+            if teto:
+                partes.append(f"teto {brl(teto)}")
+            return f"{' / '.join(partes)} ({rotulo})" if partes else None
+
+        linhas = [x for x in (par(lim.alvo_parcelado, lim.teto_parcelado, "cartão"),
+                              par(lim.alvo_avista, lim.teto_avista, "PIX")) if x]
+        return "🎯 " + (" · ".join(linhas) or "sem limites") + f" — {lim.origem}"
 
     # ---------- resumo diário ----------
     def talvez_resumo(self) -> None:
@@ -234,10 +240,9 @@ class Garimpo:
             linhas.append(f"\n<b>{html.escape(p.nome)}</b>")
             best = self.db.best_on(p.key, hoje)
             if best:
-                linhas.append(
-                    f"Menor hoje: {brl(best['preco_parcelado'])} parcelado / "
-                    f"{brl(best['preco_avista'])} à vista ({best['loja']} - {html.escape(best['vendedor'] or '')})"
-                )
+                precos = (f"{brl(best['preco_avista'])} no PIX" if best["so_pix"]
+                          else f"{brl(best['preco_parcelado'])} parcelado / {brl(best['preco_avista'])} à vista")
+                linhas.append(f"Menor hoje: {precos} ({best['loja']} - {html.escape(best['vendedor'] or '')})")
             else:
                 linhas.append("Sem ofertas em estoque hoje.")
             s = self.db.stats(p.key, dias)
@@ -301,9 +306,10 @@ def main(argv: list[str]) -> None:
             print(f"Uso: python -m garimpo testar <{'|'.join(STORES)}|vtex:dominio> \"termo\"")
             sys.exit(1)
         ofertas = loja.fetch(g.session, argv[3], max_pages=1)
-        for o in sorted(ofertas, key=lambda o: o.price_parcelado):
+        for o in sorted(ofertas, key=lambda o: o.preco_ref):
             flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
-            print(f"{brl(o.price_parcelado):>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
+            cartao = "só PIX" if o.so_pix else brl(o.price_parcelado)
+            print(f"{cartao:>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
         print(f"\n{len(ofertas)} ofertas (parcelado | à vista | vendedor | nome)")
     elif cmd == "test-telegram":
         ok = g.tg.send("⛏️ Garimpo conectado!")

@@ -7,6 +7,7 @@ computador; o código remove as duplicatas):
   - .f-pix .price.total             -> preço à vista no PIX
   - "em até 12x de R$ 597,05"       -> parcelado sem juros (12 x 597,05)
   - .product-out-of-stock / .no-stock -> esgotado
+Algumas lojas (ex.: Enifler) só mostram o PIX na listagem: a oferta fica com so_pix=True.
 """
 from __future__ import annotations
 
@@ -66,6 +67,7 @@ def parse_search_html(html: str, store: str, base: str) -> list[Offer]:
             price_avista=avista or parcelado or 0.0,
             price_parcelado=parcelado or avista or 0.0,
             available=not esgotado,
+            so_pix=parcelado is None and avista is not None,
         )
     return list(offers.values())
 

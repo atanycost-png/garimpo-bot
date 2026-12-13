@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS observacoes (
     vendedor        TEXT,
     preco_avista    REAL    NOT NULL,
     preco_parcelado REAL    NOT NULL,
-    url             TEXT
+    url             TEXT,
+    so_pix          INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_obs_prod_dia ON observacoes(produto, dia);
 
@@ -42,15 +43,21 @@ class DB:
     def __init__(self, path: str):
         self.conn = sqlite3.connect(path)
         self.conn.executescript(SCHEMA)
+        colunas = {r[1] for r in self.conn.execute("PRAGMA table_info(observacoes)")}
+        if "so_pix" not in colunas:  # bancos criados antes dessa coluna existir
+            self.conn.execute("ALTER TABLE observacoes ADD COLUMN so_pix INTEGER NOT NULL DEFAULT 0")
+            self.conn.commit()
 
     def save(self, produto: str, offers: list[Offer], ts: float | None = None) -> None:
         ts = int(ts or time.time())
         dia = time.strftime("%Y-%m-%d", time.localtime(ts))
         self.conn.executemany(
-            "INSERT INTO observacoes VALUES (?,?,?,?,?,?,?,?,?,?)",
+            """INSERT INTO observacoes
+               (ts, dia, produto, loja, codigo, nome, vendedor, preco_avista, preco_parcelado, url, so_pix)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             [
                 (ts, dia, produto, o.store, o.code, o.name, o.seller,
-                 o.price_avista, o.price_parcelado, o.url)
+                 o.price_avista, o.price_parcelado, o.url, int(o.so_pix))
                 for o in offers
             ],
         )
@@ -79,28 +86,29 @@ class DB:
         self.conn.commit()
 
     def min_ever(self, produto: str, campo: str = "preco_parcelado") -> float | None:
+        filtro = " AND so_pix=0" if campo == "preco_parcelado" else ""
         row = self.conn.execute(
-            f"SELECT MIN({campo}) FROM observacoes WHERE produto=?", (produto,)
+            f"SELECT MIN({campo}) FROM observacoes WHERE produto=?{filtro}", (produto,)
         ).fetchone()
         return row[0]
 
     def best_on(self, produto: str, dia: str) -> dict | None:
         row = self.conn.execute(
-            """SELECT loja, nome, vendedor, preco_avista, preco_parcelado, url
+            """SELECT loja, nome, vendedor, preco_avista, preco_parcelado, url, so_pix
                FROM observacoes WHERE produto=? AND dia=?
-               ORDER BY preco_parcelado LIMIT 1""",
+               ORDER BY so_pix, preco_parcelado LIMIT 1""",
             (produto, dia),
         ).fetchone()
         if not row:
             return None
-        keys = ("loja", "nome", "vendedor", "preco_avista", "preco_parcelado", "url")
+        keys = ("loja", "nome", "vendedor", "preco_avista", "preco_parcelado", "url", "so_pix")
         return dict(zip(keys, row))
 
     def stats(self, produto: str, dias: int = 30) -> dict | None:
         """Mediana e percentil 25 dos MENORES preços de cada dia."""
         desde = time.strftime("%Y-%m-%d", time.localtime(time.time() - dias * 86400))
         rows = self.conn.execute(
-            """SELECT dia, MIN(preco_avista), MIN(preco_parcelado)
+            """SELECT dia, MIN(preco_avista), MIN(CASE WHEN so_pix=0 THEN preco_parcelado END)
                FROM observacoes WHERE produto=? AND dia>=?
                GROUP BY dia ORDER BY dia""",
             (produto, desde),
@@ -108,7 +116,7 @@ class DB:
         if not rows:
             return None
         avista = [r[1] for r in rows]
-        parcelado = [r[2] for r in rows]
+        parcelado = [r[2] for r in rows if r[2] is not None] or avista
 
         def p25(v):
             return statistics.quantiles(v, n=4)[0] if len(v) >= 2 else v[0]

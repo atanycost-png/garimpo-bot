@@ -17,6 +17,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 | WAZ | API pública da plataforma VTEX |
 | Patoloco | página de busca |
 | Alligator Shop | página de busca (plataforma Dooca) |
+| Enifler | página de busca (plataforma Dooca). Só informa o preço no **PIX**: use `alvo_avista`/`teto_avista` |
 | ITX Gamer | página de busca |
 | Inpower | página de busca (plataforma Linx Commerce) |
 | Microgem | página de busca (plataforma Fbits/Wake) |

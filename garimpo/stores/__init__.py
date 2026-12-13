@@ -18,6 +18,7 @@ STORES = {
     "pichau": pichau,  # costuma bloquear servidores (Cloudflare 403)
     "waz": VtexStore("waz", "https://www.waz.com.br"),
     "alligator": DoocaStore("alligator", "https://www.alligatorshop.com.br", "Alligator Shop"),
+    "enifler": DoocaStore("enifler", "https://www.enifler.com.br", "Enifler"),  # só informa o PIX
 }
 
 

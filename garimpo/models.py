@@ -17,6 +17,12 @@ class Offer:
     available: bool
     promo: str | None = None
     openbox: bool = False   # produto aberto / vitrine
+    so_pix: bool = False    # a loja só informa o preço no PIX (price_parcelado = price_avista)
+
+    @property
+    def preco_ref(self) -> float:
+        """Preço usado para ordenar e comparar alertas do mesmo item."""
+        return self.price_avista if self.so_pix else self.price_parcelado
 
 
 @dataclass
@@ -79,8 +85,10 @@ def level(offer: Offer, lim: Limits) -> str | None:
     def hit(price, limit):
         return limit is not None and price <= limit
 
-    if hit(offer.price_parcelado, lim.alvo_parcelado) or hit(offer.price_avista, lim.alvo_avista):
+    # quando a loja só informa o PIX, o preço no cartão é desconhecido: só vale o limite à vista
+    parcelado = None if offer.so_pix else offer.price_parcelado
+    if (parcelado is not None and hit(parcelado, lim.alvo_parcelado)) or hit(offer.price_avista, lim.alvo_avista):
         return "alvo"
-    if hit(offer.price_parcelado, lim.teto_parcelado) or hit(offer.price_avista, lim.teto_avista):
+    if (parcelado is not None and hit(parcelado, lim.teto_parcelado)) or hit(offer.price_avista, lim.teto_avista):
         return "teto"
     return None

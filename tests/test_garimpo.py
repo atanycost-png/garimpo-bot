@@ -809,3 +809,58 @@ class TestFgtec(unittest.TestCase):
     def test_url(self):
         self.assertEqual(fgtec.search_url("rtx 5060", 2),
                          "https://www.fgtec.com.br/catalogsearch/result/?q=rtx+5060&p=2")
+
+
+# ------------------------------------------------------- Enifler (só PIX)
+def enifler_card(pid, nome, slug, pix):
+    meta = (f'<div class="NETREVIEWS_PRODUCT_STARS" data-product-id="{pid}" data-product-name="{nome}" '
+            f'data-product-url="https://www.enifler.com.br/{slug}"></div>')
+    return (f'<div class="product-card"><a href="/{slug}">{meta}<p class="text m-0">{nome[:30]}</p>'
+            f'<div class="product-card-price m-only_pix f-pix mb-0"><span class="text discount">R$ 5.304,24</span>'
+            f'<span class="price total">R$ {pix}</span><span class="text">no pix</span></div>'
+            '<button class="btn product-buy-button">Comprar</button></a></div>')
+
+
+class TestSoPix(unittest.TestCase):
+    def setUp(self):
+        html = ('<html><body><form action="/produtos"></form>'
+                + enifler_card(9307154, "Placa de Vídeo MSI GeForce RTX 5060 Ventus 2X OC, 8GB", "msi-5060", "4.114,99")
+                + "</body></html>")
+        self.o = dooca.parse_search_html(html, "enifler", "https://www.enifler.com.br")[0]
+
+    def test_enifler_marca_so_pix(self):
+        self.assertTrue(self.o.so_pix)
+        self.assertEqual(self.o.price_avista, 4114.99)
+        self.assertEqual(self.o.preco_ref, 4114.99)
+
+    def test_limite_do_cartao_nao_vale_para_so_pix(self):
+        # PIX de 4.114,99 está abaixo do alvo do CARTÃO, mas o cartão é desconhecido: não alerta
+        self.assertIsNone(level(self.o, Limits(alvo_parcelado=5000, teto_parcelado=6000)))
+        self.assertEqual(level(self.o, Limits(alvo_avista=4200)), "alvo")
+
+    def test_estatistica_do_cartao_ignora_so_pix(self):
+        tmp = tempfile.TemporaryDirectory()
+        db = DB(os.path.join(tmp.name, "t.db"))
+        db.save("x", [oferta("a", 6000, 5100), self.o])
+        s = db.stats("x", 30)
+        self.assertEqual(s["parcelado"]["min"], 6000)   # o 4.114,99 só-PIX não entra no cartão
+        self.assertEqual(s["avista"]["min"], 4114.99)   # mas entra no à vista
+        self.assertEqual(db.min_ever("x"), 6000)
+        db.conn.close()
+        tmp.cleanup()
+
+    def test_banco_antigo_ganha_coluna(self):
+        import sqlite3
+        tmp = tempfile.TemporaryDirectory()
+        path = os.path.join(tmp.name, "velho.db")
+        c = sqlite3.connect(path)
+        c.execute("""CREATE TABLE observacoes (ts INTEGER, dia TEXT, produto TEXT, loja TEXT, codigo TEXT,
+                     nome TEXT, vendedor TEXT, preco_avista REAL, preco_parcelado REAL, url TEXT)""")
+        c.execute("INSERT INTO observacoes VALUES (1,'2026-12-01','x','kabum','1','n','v',10,12,'u')")
+        c.commit()
+        c.close()
+        db = DB(path)
+        db.save("x", [oferta("b", 11, 9)])
+        self.assertEqual(db.conn.execute("SELECT COUNT(*) FROM observacoes WHERE so_pix=0").fetchone()[0], 2)
+        db.conn.close()
+        tmp.cleanup()

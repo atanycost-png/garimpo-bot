@@ -23,6 +23,7 @@ geral:
 #   waz                 -> WAZ (plataforma VTEX)
 #   patoloco            -> Patoloco
 #   alligator           -> Alligator Shop
+#   enifler             -> Enifler (só informa o preço no PIX: use alvo_avista/teto_avista)
 #   itxgamer            -> ITX Gamer
 #   inpower             -> Inpower
 #   microgem            -> Microgem
