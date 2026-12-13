@@ -7,6 +7,8 @@ Uso:
   python -m garimpo stats [dias]   # mín / p25 / mediana dos menores preços diários
   python -m garimpo resumo         # manda o resumo do dia no Telegram agora
   python -m garimpo test-telegram  # manda uma mensagem de teste
+  python -m garimpo radar <loja> "<termo>"  # salva mudanças no radar local
+  python -m garimpo radar listar|historico  # consulta local sem rede
   python -m garimpo descobrir <loja> "<termo>"  # consulta manual em agregadores
   python -m garimpo testar <loja> "<termo>"  # mostra tudo que a loja devolve (sem filtros)
 """
@@ -380,9 +382,14 @@ def main(argv: list[str]) -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cmd = argv[1] if len(argv) > 1 else "run"
-    if cmd == "descobrir":
+    if cmd in ("descobrir", "radar"):
         from .descoberta import executar
-        executar(argv[2:], HEADERS)
+        path = os.environ.get("DB_PATH", "data/garimpo.db") if cmd == "radar" else None
+        if path is not None and len(argv) == 3 and argv[2] in ("listar", "historico"):
+            from .radar import mostrar
+            mostrar(path, historico=argv[2] == "historico")
+        else:
+            executar(argv[2:], HEADERS, path)
         return
     g = Garimpo(
         os.environ.get("CONFIG", "config.yaml"),

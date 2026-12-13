@@ -31,6 +31,7 @@ class Candidato:
         return f"{brl(self.preco)} | {self.loja} via {self.fonte} | {self.titulo}{data}{cupom} | {self.link}"
 
 
+JANELA_HORAS = 96
 PROMOBIT = {
     "magalu": ("magazine-luiza", "magazineluiza.com.br"),
     "terabyte": ("terabyteshop", "terabyteshop.com.br"),
@@ -80,7 +81,7 @@ def _normalizar(texto):
     return "".join(c for c in base if c.isalnum())
 
 
-def promobit(loja: str, termo: str, headers: dict) -> list[Candidato]:
+def promobit(loja: str, termo: str, headers: dict, *, encerradas=None) -> list[Candidato]:
     slug, dominio = PROMOBIT[loja]
     busca = _normalizar(termo)
     if not busca:
@@ -93,6 +94,11 @@ def promobit(loja: str, termo: str, headers: dict) -> list[Candidato]:
     for item in hits:
         if not isinstance(item, dict) or item.get("storeDomain") != dominio:
             continue
+        if encerradas is not None and item.get("offerStatusName") == "FINISHED":
+            codigo = str(item.get("offerId", ""))
+            if re.fullmatch(r"[0-9]+", codigo):
+                encerradas.add(("Promobit", loja, codigo))
+            continue
         if item.get("offerStatusName") not in {"APPROVED", "RECENTS", "TOP_OFFER"}:
             continue
         valor = item.get("offerPrice")
@@ -104,7 +110,7 @@ def promobit(loja: str, termo: str, headers: dict) -> list[Candidato]:
             data = datetime.fromisoformat(item.get("offerPublished"))
         except (ValueError, TypeError):
             continue
-        if not data.tzinfo or not agora - timedelta(hours=96) <= data <= agora:
+        if not data.tzinfo or not agora - timedelta(hours=JANELA_HORAS) <= data <= agora:
             continue
         codigo = str(item.get("offerId", ""))
         caminho = item.get("offerSlug")
@@ -145,8 +151,8 @@ def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
     return list(grupos.values())
 
 
-def executar(args: list[str], headers: dict) -> None:
-    parser = argparse.ArgumentParser(prog="python -m garimpo descobrir")
+def executar(args: list[str], headers: dict, radar_path: str | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m garimpo radar" if radar_path else "python -m garimpo descobrir")
     parser.add_argument("loja", choices=["todas", *PROMOBIT])
     parser.add_argument("termo")
     parser.add_argument("--gpu", help="modelo da placa, por exemplo RTX 5060 Ti")
@@ -168,9 +174,15 @@ def executar(args: list[str], headers: dict) -> None:
 
     itens = []
     erros = []
+    encerradas = set()
     for fonte, loja in consultas:
         try:
-            lote = magalu(termo, headers) if fonte == "Zoom" else promobit(loja, termo, headers)
+            if fonte == "Zoom":
+                lote = magalu(termo, headers)
+            else:
+                fim_lote = set()
+                lote = promobit(loja, termo, headers, encerradas=fim_lote)
+                encerradas.update(fim_lote)
         except (ValueError, requests.RequestException) as exc:
             erros.append(f"{fonte} / {loja}: {exc}")
             continue
@@ -183,15 +195,21 @@ def executar(args: list[str], headers: dict) -> None:
         raise SystemExit("Consulta não concluída: " + "; ".join(erros))
     if erros:
         print("Resultado parcial: " + "; ".join(erros))
-    print("Primeira página. Preço, vendedor e estoque não confirmados na loja. Sem histórico ou alertas.")
+    print("Primeira página. Preço, vendedor e estoque não confirmados na loja.")
+    print("Radar local, sem alertas." if radar_path else "Sem histórico ou alertas.")
     if opt.loja in ("magalu", "todas"):
         print("Zoom: data de atualização do preço não confirmada.")
     if opt.loja != "magalu":
-        print("Promobit: publicações de até 96 h. Busca vazia não confirma falta de estoque.")
+        print(f"Promobit: publicações de até {JANELA_HORAS} h. Busca vazia não confirma falta de estoque.")
     grupos = agrupar(itens)
+    estados = {}
+    if radar_path:
+        from .radar import registrar
+        estados = registrar(radar_path, [item for grupo in grupos for item in grupo], encerradas)
     for grupo in grupos:
         if len(grupo) > 1:
             print(f"Mesmo modelo e código de peça ({len(grupo)} anúncios):")
         for item in grupo:
-            print(("  " if len(grupo) > 1 else "") + item.linha())
+            prefixo = f"[{estados[item]}] " if radar_path else ""
+            print(("  " if len(grupo) > 1 else "") + prefixo + item.linha())
     print(f"Candidatos: {sum(map(len, grupos))} | Grupos: {len(grupos)}")

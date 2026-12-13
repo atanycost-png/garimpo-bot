@@ -207,3 +207,25 @@ python -m garimpo descobrir mercadolivre "smart tv"
 **Repetições:** a mesma publicação aparece uma vez por fonte, loja e ID. Para comparar fontes, anúncios da mesma loja com chip, memória e código de fabricante reconhecido coincidentes aparecem juntos. A identificação de códigos é conservadora (alguns padrões ASUS, Zotac, MSI e Gigabyte). Não presume vendedor idêntico: mantém os links, preços e cupons distintos. Sem código confiável, títulos parecidos ficam separados. Os grupos só valem para a execução atual.
 
 O comando não carrega `config.yaml`, não abre o banco e não envia Telegram. Confirme preço, vendedor, estoque e condições de pagamento na loja. Busca vazia não significa esgotamento. Esses agregadores não são fontes de monitoramento automático em `buscas`.
+
+## Radar local de promoções (experimental, sem Telegram)
+
+```sh
+python -m garimpo radar todas "rtx 5060 ti" --gpu "RTX 5060 Ti" --vram 16
+python -m garimpo radar listar
+python -m garimpo radar historico
+```
+
+`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. Não roda com `once` nem `run`. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A tabela de eventos não tem limpeza automática nesta versão.
+
+O identificador é fonte + loja + ID de publicação, independente do termo usado. O agrupamento por modelo é apenas visual. A primeira leitura é `nova`; uma `repetida` só atualiza os dados e o contador. Alterações de preço anunciado em centavos (`queda`/`alta`) e mudanças de `cupom` geram um evento, combinados se simultâneos. Não há desconto calculado nem confirmação de preço na loja. O campo `notificado_em` fica nulo; não há envio no radar.
+
+O radar só marca `encerrada` quando o Promobit sinaliza `FINISHED` para um ID conhecido na página consultada. Se o ID voltar entre as ofertas elegíveis, gera `reaberta`. A ausência na página ou uma falha de rede não significa encerramento. `listar` mostra `desatualizada` após 24 horas sem observação e `fora da janela` após 96 horas da publicação no Promobit. São avisos de idade, não eventos de estoque.
+
+### Validar em contêiner descartável
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p3.sh 2>&1 | tee teste-p3.txt
+```
+
+O teste usa banco temporário, consulta todas as fontes e repete a busca da Magalu via Zoom. Se os anúncios não mudarem, a segunda leitura não gera novos eventos. Os resultados dependem da disponibilidade das fontes.
