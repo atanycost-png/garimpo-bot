@@ -147,3 +147,42 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 - `bloqueado` ou `erro`: nenhuma consulta respondeu com sucesso. Uma rodada inteiramente pulada durante a pausa não conta como tentativa.
 
 A tabela é criada automaticamente sem apagar o histórico. Os contadores são por coleta do produto na loja, não por requisição HTTP. A pausa e os avisos do Telegram continuam sendo controlados por loja no processo em execução.
+
+## GPU, VRAM e acompanhamento por URL
+
+Campos **opcionais** em cada produto. As configurações anteriores continuam válidas. `gpu` compara a família, o número e o sufixo (RTX, GTX ou RX); `vram_gb` exige `gpu` e uma capacidade explícita. Uma busca com `gpu: RTX 5060 Ti` e `vram_gb: 16` aceita `RTX5060TI 16GB` e rejeita `RTX 5060 Ti 8GB + 16GB RAM`. O filtro é conservador e baseado no título: se houver modelos conflitantes, capacidades ambíguas ou indícios de kit/PC, pode descartar um anúncio válido. As regras `incluir`, `excluir` e de vendedor continuam valendo. Use `incluir: []` quando não precisar de expressões extras.
+
+`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`) e Powertec Gaming (slug de produto na raiz). Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
+
+```yaml
+geral: {paginas: 1}
+produtos:
+  gpu:
+    nome: RTX 5060 Ti 16 GB
+    gpu: RTX 5060 Ti
+    vram_gb: 16
+    incluir: []
+    buscas:
+      amazon: ["rtx 5060 ti"]
+      kabum: ["rtx 5060 ti"]
+  ssd:
+    nome: SSD Adata Legend 710
+    incluir: ["legend 710"]
+    urls:
+      - https://powertecgaming.com.br/ssd-adata-m-2-256gb-legend-710-nvme-aleg-710-256gcs
+  cooler:
+    nome: Corsair Nautilus 360
+    incluir: ["nautilus"]
+    urls:
+      - https://www.kabum.com.br/produto/688182
+```
+
+O log da rodada e o resumo diário mostram o menor preço à vista e o menor parcelado separadamente, com os respectivos vendedores. O resumo não exibe a modalidade sem dados. Na Amazon, `saude` distingue uma página de verificação de uma resposta sem cards reconhecidos ou sem preços utilizáveis. O diagnóstico não garante disponibilidade da loja. `testar` continua mostrando a busca bruta, sem filtro de GPU.
+
+### Teste isolado em uma cópia de desenvolvimento
+
+Requer a configuração básica do Compose (`.env` e `config.yaml` existentes). O script usa um banco e uma configuração temporários dentro do contêiner, desliga o Telegram, faz consultas reais, mostra `saude`, `stats` e lista os títulos aceitos. Verifique os estados e os modelos; código de saída zero não significa que todas as lojas responderam.
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p2.sh 2>&1 | tee teste-p2.txt
+```

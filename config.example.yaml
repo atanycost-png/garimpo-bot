@@ -75,3 +75,14 @@ produtos:
   #   incluir: ['.']
   #   alvo_parcelado: 100
   #   teto_parcelado: 120
+  # gpu-16:
+  #   nome: RTX 5060 Ti 16 GB
+  #   gpu: RTX 5060 Ti
+  #   vram_gb: 16
+  #   incluir: []
+  #   buscas: {amazon: ["rtx 5060 ti"], kabum: ["rtx 5060 ti"]}
+
+  # cooler-url:
+  #   nome: Corsair Nautilus 360
+  #   urls: ["https://www.kabum.com.br/produto/688182"]
+  #   incluir: ["nautilus"]
