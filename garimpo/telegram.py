@@ -18,10 +18,10 @@ class Telegram:
     def enabled(self) -> bool:
         return bool(self.token and self.chat_id)
 
-    def send(self, text: str) -> None:
+    def send(self, text: str) -> bool:
         if not self.enabled:
-            log.info("Telegram desativado, mensagem:\n%s", text)
-            return
+            log.warning("Telegram desativado (falta TELEGRAM_TOKEN/TELEGRAM_CHAT_ID no .env). Mensagem:\n%s", text)
+            return False
         resp = self.session.post(
             f"https://api.telegram.org/bot{self.token}/sendMessage",
             json={
@@ -34,3 +34,5 @@ class Telegram:
         )
         if not resp.ok:
             log.error("Falha no Telegram (%s): %s", resp.status_code, resp.text[:300])
+            return False
+        return True

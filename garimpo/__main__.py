@@ -287,7 +287,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "resumo":
         g.enviar_resumo()
     elif cmd == "test-telegram":
-        g.tg.send("⛏️ Garimpo conectado!")
+        ok = g.tg.send("⛏️ Garimpo conectado!")
+        print("✅ Mensagem enviada ao Telegram." if ok else "❌ Não foi possível enviar. Veja o erro acima.")
+        sys.exit(0 if ok else 1)
     else:
         print(__doc__)
         sys.exit(1)
