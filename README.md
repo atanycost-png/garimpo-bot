@@ -57,7 +57,7 @@ docker compose logs -f garimpo                             # acompanhar as rodad
 docker compose run --rm garimpo python -m garimpo once      # rodada manual
 docker compose run --rm garimpo python -m garimpo stats 30  # estatísticas e limites em uso
 docker compose run --rm garimpo python -m garimpo resumo    # manda o resumo agora
-docker compose run --rm garimpo python -m garimpo testar pichau "termo"  # o que a loja devolve, sem filtros
+docker compose run --rm garimpo python -m garimpo testar kabum "termo"  # o que a loja devolve, sem filtros
 ```
 
 O `testar` é útil para montar os filtros (`incluir`/`excluir`) de um produto novo e para ver se uma loja está bloqueando o seu servidor.
