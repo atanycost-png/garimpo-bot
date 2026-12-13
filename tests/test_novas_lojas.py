@@ -26,6 +26,27 @@ class NovasLojas(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bloqueada"):
             self.buscar("pichau", 'self.__next_f.push([1,"1:[]"])')
 
+    def test_powertec_esgotados_nao_impedem_paginacao(self):
+        session = Mock()
+        def page(html):
+            return SimpleNamespace(text=html, raise_for_status=lambda: None)
+
+        empty = page('<div class="product-item">Fora de estoque. Avise-me quando chegar</div>'
+                     '<a aria-label="Próxima página" href="/pagina2">2</a>')
+        available = page('<form class="product-item"><a href="/ssd" class="product-item-link">SSD</a>'
+                         '<span data-mage2-installments-price="123.00"></span></form>')
+        session.get.side_effect = [empty, available]
+        offers = get_store("powertec").fetch(session, "ssd", max_pages=2, delay=0)
+        self.assertEqual([o.name for o in offers], ["SSD"])
+
+    def test_mercadolivre_verificacao(self):
+        session = Mock()
+        session.get.return_value = SimpleNamespace(
+            url="https://www.mercadolivre.com.br/gz/account-verification?go=abc",
+            text="<title>Mercado Libre</title>", raise_for_status=lambda: None)
+        with self.assertRaisesRegex(ValueError, "bloqueada.*verificação de conta"):
+            get_store("mercadolivre").fetch(session, "ssd")
+
     def test_powertec_pix_dinamico(self):
         oferta, = self.buscar("powertec", """
             <form class="product-item"><a class="product-item-link" href="/ssd">SSD</a>

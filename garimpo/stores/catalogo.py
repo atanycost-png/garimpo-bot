@@ -70,6 +70,8 @@ class Catalogo:
                 time.sleep(delay)
             response = session.get(url, timeout=30)
             response.raise_for_status()
+            if self.key == "mercadolivre" and urlsplit(getattr(response, "url", url)).path == "/gz/account-verification":
+                raise ValueError("Mercado Livre: busca bloqueada por verificação de conta")
             soup = BeautifulSoup(response.text, "html.parser")
             cards = soup.select(self.cards)
             if not cards and re.search(r"nenhum resultado|não encontramos resultados|"
@@ -77,11 +79,15 @@ class Catalogo:
                                        text(soup), re.I):
                 break
             items = [o for card in cards if (o := self.parse_card(card))]
-            if not items:
+            # A Powertec troca o formulário por uma div sem preço quando esgota.
+            sold_out = self.key == "powertec" and cards and all(
+                "fora de estoque" in text(card).lower() for card in cards
+            )
+            if not items and not sold_out:
                 raise ValueError(f"{self.label}: página bloqueada ou layout mudou")
             before = len(offers)
             offers.update((o.code, o) for o in items)
-            if len(offers) == before:
+            if items and len(offers) == before:
                 break
             link = soup.select_one('a[rel~=next], a.next, a.s-pagination-next, '
                                    'a[aria-label*="próxima" i], .andes-pagination__button--next a, '

@@ -14,7 +14,7 @@ STORES = {
     "gigantec": Catalogo("gigantec", "Gigantec", "www.gigantec.com.br",
                          "/catalogsearch/result/?q={q}", ".product-item, .products-grid > li.item"),
     "powertec": Catalogo("powertec", "Powertec Gaming", "powertecgaming.com.br",
-                         "/catalogsearch/result/?q={q}", "form.product-item"),
+                         "/catalogsearch/result/?q={q}", "form.product-item, div.product-item"),
     "magalu": Catalogo("magalu", "Magalu", "www.magazineluiza.com.br",
                        "/busca/{q}/", '[data-testid="product-card-container"]'),
     "amazon": Catalogo("amazon", "Amazon", "www.amazon.com.br",
