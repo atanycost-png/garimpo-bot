@@ -22,7 +22,7 @@ import yaml
 
 from .db import DB
 from .models import Limits, Offer, Product, level
-from .stores import STORES
+from .stores import STORES, get_store
 from .telegram import Telegram, brl
 
 log = logging.getLogger("garimpo")
@@ -100,17 +100,17 @@ class Garimpo:
         tarefas = []  # (loja, função sem argumentos)
         paginas = self.geral.get("paginas", 2)
         for loja, termos in produto.buscas.items():
-            mod = STORES.get(loja)
+            mod = get_store(loja)
             for termo in termos:
                 if mod:
                     tarefas.append((loja, lambda m=mod, t=termo: m.fetch(self.session, t, max_pages=paginas)))
         for loja, codigos in produto.codigos.items():
-            mod = STORES.get(loja)
+            mod = get_store(loja)
             for codigo in codigos:
                 if mod and hasattr(mod, "fetch_product"):
                     tarefas.append((loja, lambda m=mod, c=codigo: m.fetch_product(self.session, c)))
         for loja in set(produto.buscas) | set(produto.codigos):
-            if loja not in STORES:
+            if get_store(loja) is None:
                 log.warning("Loja '%s' ainda não implementada, ignorando", loja)
 
         vistos: dict[tuple[str, str], Offer] = {}
@@ -296,10 +296,11 @@ def main(argv: list[str]) -> None:
     elif cmd == "resumo":
         g.enviar_resumo()
     elif cmd == "testar":
-        if len(argv) < 4 or argv[2] not in STORES:
-            print(f"Uso: python -m garimpo testar <{'|'.join(STORES)}> \"termo\"")
+        loja = get_store(argv[2]) if len(argv) >= 4 else None
+        if loja is None:
+            print(f"Uso: python -m garimpo testar <{'|'.join(STORES)}|vtex:dominio> \"termo\"")
             sys.exit(1)
-        ofertas = STORES[argv[2]].fetch(g.session, argv[3], max_pages=1)
+        ofertas = loja.fetch(g.session, argv[3], max_pages=1)
         for o in sorted(ofertas, key=lambda o: o.price_parcelado):
             flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
             print(f"{brl(o.price_parcelado):>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")

@@ -9,7 +9,14 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 
-**Lojas:** KaBuM ✅ · Pichau ⚠️ (costuma bloquear servidores com erro 403; teste com `testar` antes de usar) · próximas: Terabyte, Magalu...
+**Lojas:**
+
+| Loja | Como |
+|---|---|
+| KaBuM | página de busca e de produto |
+| WAZ | API pública da plataforma VTEX |
+| Qualquer loja VTEX | `vtex:dominio.com.br` no config, sem código novo |
+| Pichau | página de busca. ⚠️ Costuma bloquear servidores (erro 403): teste com `testar` antes |
 
 ## Instalação
 
@@ -74,7 +81,7 @@ produtos:
     nome: Nome que aparece nos alertas
     buscas:
       kabum: ["termo de busca"]
-      pichau: ["termo de busca"]
+      waz: ["termo de busca"]
     codigos:
       kabum: [123456]                # código em kabum.com.br/produto/123456
     incluir: ['^ssd', 'nvme']        # o nome precisa casar com TODAS
@@ -88,7 +95,9 @@ produtos:
 
 ## Adicionando uma loja
 
-Crie `garimpo/stores/<loja>.py` com estas funções:
+Se a loja usa a plataforma VTEX, não precisa de código: use `vtex:dominio.com.br` no config. Para saber se é VTEX, abra `https://dominio/api/catalog_system/pub/products/search?ft=teste` no navegador: se aparecer uma lista em JSON, é VTEX.
+
+Para outras plataformas, crie `garimpo/stores/<loja>.py` com estas funções:
 
 - `fetch(session, termo, max_pages)`, que retorna uma `list[Offer]`.
 - Opcional: `fetch_product(session, codigo)`.

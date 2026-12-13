@@ -18,7 +18,11 @@ geral:
 # Preços: "parcelado" = cartão sem juros; "avista" = PIX.
 # Alvo = bom negócio (alerta 🔥). Teto = preço máximo aceitável (alerta ✅).
 #
-# Lojas disponíveis: kabum, pichau
+# Lojas disponíveis:
+#   kabum               -> KaBuM (busca e código de produto)
+#   waz                 -> WAZ (plataforma VTEX)
+#   vtex:dominio.com.br -> qualquer outra loja na plataforma VTEX (ex.: "vtex:www.minhaloja.com.br")
+#   pichau              -> Pichau (costuma bloquear servidores com erro 403)
 #
 # Campos de cada produto:
 #   nome:      nome que aparece nos alertas
@@ -40,7 +44,7 @@ produtos:
     nome: SSD NVMe 1 TB
     buscas:
       kabum: ["ssd nvme 1tb"]
-      pichau: ["ssd nvme 1tb"]
+      waz: ["ssd nvme 1tb"]
     incluir: ['^ssd', 'nvme', '1\s*tb']
     excluir: ['kit', 'notebook', 'externo']
     vendedores: todos

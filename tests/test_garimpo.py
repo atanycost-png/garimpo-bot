@@ -352,3 +352,98 @@ class TestPichau(unittest.TestCase):
     def test_url_busca(self):
         self.assertEqual(pichau.search_url("rtx 5060 ti", 2),
                          "https://www.pichau.com.br/search?q=rtx+5060+ti&page=2")
+
+
+# ------------------------------------------------------------------ VTEX
+from garimpo.stores import get_store  # noqa: E402
+from garimpo.stores import vtex  # noqa: E402
+
+PIX15 = [{"Name": "Pix 15%", "GeneralValues": {},
+          "Conditions": {"MinimumQuantity": 0, "Parameters": [{"Name": "PaymentMethodId", "Value": "125"}]},
+          "Effects": {"Parameters": [{"Name": "PercentualDiscount", "Value": "15"}]}}]
+
+
+def vtex_produto(pid, nome, preco, qtd=10, promos=PIX15, seller_id="1", seller="waz"):
+    return {
+        "productId": pid, "productName": nome,
+        "link": f"https://www.waz.com.br/produto-{pid}/p",
+        "items": [{
+            "itemId": pid, "nameComplete": nome,
+            "sellers": [{"sellerId": seller_id, "sellerName": seller, "sellerDefault": True,
+                         "commertialOffer": {
+                             "Price": preco, "ListPrice": preco, "AvailableQuantity": qtd,
+                             "IsAvailable": qtd > 0, "PromotionTeasers": promos,
+                             "Installments": [{"PaymentSystemName": "Visa", "NumberOfInstallments": 10,
+                                               "Value": round(preco / 10, 2), "InterestRate": 0}]}}],
+        }],
+    }
+
+
+WAZ_ITENS = [
+    vtex_produto("134032", "Placa de vídeo - ASUS Dual GeForce RTX 5060 Ti OC (16GB GDDR7) - 90YV0MH0-M0NA00", 6588.22),
+    vtex_produto("2", "Placa de vídeo NVIDIA RTX5060TI - PNY (16GB GDDR7)", 4705.87, qtd=0),
+    vtex_produto("3", "Placa de vídeo sem pix", 1000.0, promos=[]),
+    vtex_produto("4", "Placa de vídeo parceiro", 2000.0, seller_id="77", seller="Outra Loja"),
+    vtex_produto("5", "Produto sem preço", 0),
+]
+
+
+class FakeResp:
+    def __init__(self, data, resources):
+        self._data, self.status_code = data, 206
+        self.headers = {"resources": resources}
+
+    def json(self):
+        return self._data
+
+    def raise_for_status(self):
+        pass
+
+
+class FakeSession:
+    def __init__(self, pages):
+        self.pages, self.urls = pages, []
+
+    def get(self, url, timeout=None):
+        self.urls.append(url)
+        return self.pages[len(self.urls) - 1]
+
+
+class TestVtex(unittest.TestCase):
+    def setUp(self):
+        self.ofertas = {o.code: o for o in vtex.parse_products(WAZ_ITENS, "waz")}
+
+    def test_pix_e_cartao(self):
+        o = self.ofertas["134032"]
+        self.assertEqual(o.price_parcelado, 6588.22)
+        self.assertEqual(o.price_avista, 5599.99)  # 15% no PIX, igual ao site
+        self.assertTrue(o.available and o.official)
+        self.assertEqual(o.url, "https://www.waz.com.br/produto-134032/p")
+
+    def test_sem_promocao_pix(self):
+        o = self.ofertas["3"]
+        self.assertEqual(o.price_avista, o.price_parcelado)
+
+    def test_estoque_vendedor_e_preco_zero(self):
+        self.assertFalse(self.ofertas["2"].available)
+        self.assertFalse(self.ofertas["4"].official)
+        self.assertNotIn("5", self.ofertas)
+
+    def test_paginacao(self):
+        loja = vtex.VtexStore("waz", "www.waz.com.br")
+        sess = FakeSession([FakeResp(WAZ_ITENS, "0-49/120"), FakeResp(WAZ_ITENS[:1], "50-99/120")])
+        ofertas = loja.fetch(sess, "rtx 5060 ti", max_pages=2, delay=0)
+        self.assertEqual(len(sess.urls), 2)
+        self.assertIn("ft=rtx%205060%20ti&_from=50&_to=99", sess.urls[1])
+        self.assertEqual(len(ofertas), 5)
+
+    def test_para_quando_acaba(self):
+        loja = vtex.VtexStore("waz", "www.waz.com.br")
+        sess = FakeSession([FakeResp(WAZ_ITENS, "0-49/30")])
+        loja.fetch(sess, "x", max_pages=3, delay=0)
+        self.assertEqual(len(sess.urls), 1)
+
+    def test_loja_vtex_por_dominio(self):
+        loja = get_store("vtex:www.exemplo.com.br")
+        self.assertEqual(loja.base, "https://www.exemplo.com.br")
+        self.assertIsNone(get_store("nao-existe"))
