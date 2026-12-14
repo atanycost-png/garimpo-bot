@@ -253,7 +253,7 @@ python -m garimpo descobrir hardwarebarato rtx-5060-ti-16gb --gpu "RTX 5060 Ti" 
 
 `cobertura` não usa banco nem Telegram. Compara termos na primeira página do Promobit por loja (publicações elegíveis em 96 h), conta anúncios da Magalu nas buscas do Zoom e mostra links aceitos por loja para cada `--placa`. As contagens têm critérios diferentes, podem se sobrepor e não devem ser somadas. Erro de consulta não é falta de estoque. Os termos no Promobit aceitam palavras unidas, mas `mouse` não casa com `mousepad`.
 
-O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) exige o último segmento da página de modelo em vez de uma busca livre. Por isso, não é incluído em `todas`. Pode ser usado com `descobrir`, `radar` ou adicionando esta entrada em `radar.buscas`:
+O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) usa o caminho da página de modelo em vez de uma busca livre. Não é incluído por padrão em `todas`. Pode ser usado com `descobrir`, `radar` ou adicionando esta entrada em `radar.buscas`:
 
 ```yaml
 - loja: hardwarebarato
@@ -262,4 +262,22 @@ O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) exi
   vram_gb: 16
 ```
 
-São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Encurtadores como `meli.la` não são seguidos. A identidade usa domínio e caminho, não parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.
+São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Para GPUs com modelo e memória identificados, até dois links `meli.la` por página são avaliados sem redirecionamento automático. Só se aceita a vitrine `/social/hardwarebarato` do Mercado Livre com GPU e VRAM compatíveis no título e um único destino de produto no botão “Ir para produto”. Outros encurtadores são ignorados. O preço pode depender de cupom. A saúde registra a consulta à tabela, não a resolução de cada link. A identidade usa domínio e caminho, não parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.
+
+### Expansão do radar
+
+Para incluir o Hardware Barato em uma busca automática `loja: todas`, adicione `hardwarebarato: true` ao lado de `gpu` e `vram_gb` (veja `config.example.yaml`). O caminho é inferido pela GPU, com memória explícita para RTX 3060, 4060 Ti, 5060 Ti e RX 9060 XT. Nem todo modelo tem uma página correspondente. Para outros caminhos, use a entrada explícita `loja: hardwarebarato` com `termo` igual ao trecho após `/produtos/`:
+
+```sh
+python -m garimpo descobrir hardwarebarato processadores/ryzen-5-5500
+python -m garimpo descobrir hardwarebarato placas-mae/amd-am4-b450/asrock-b450m-hdv-r40
+python -m garimpo descobrir hardwarebarato memorias-ram/ddr4-8gb-3200
+python -m garimpo descobrir hardwarebarato fontes/gamemax-gp650-650w
+python -m garimpo radar saude
+```
+
+`radar saude` lê o último estado persistido por fonte, destino, termo e filtros do radar automático: quantidade, falhas consecutivas, última tentativa e último sucesso. Não consulta a rede nem mede entregas do Telegram. `vazio` é uma resposta sem candidatos aceitos. A simulação não modifica esses dados.
+
+Dentro de uma rodada, consultas idênticas rodam uma vez. Entre fontes, anúncios com mesma loja, GPU, memória, código de fabricante reconhecido, preço, cupom e mudança equivalente geram um só aviso após envio bem-sucedido. As publicações e eventos continuam separados no banco. Sem identidade forte não há supressão.
+
+Teste com banco descartável e Telegram bloqueado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p322.sh`.

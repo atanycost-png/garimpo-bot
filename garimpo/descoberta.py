@@ -1,13 +1,13 @@
 """Descoberta manual em agregadores. Não produz Offer nem alimenta o monitor."""
 import argparse
 import hashlib
-from urllib.parse import urlsplit
 import json
 import math
 import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -156,9 +156,17 @@ def _filtrar_promobit(loja, hits, busca, encerradas):
 _USADO = re.compile(r"\b(open[ -]?box|recondicionad[oa]|usad[oa]|vitrine)\b", re.I)
 # Famílias de códigos de fabricante observadas nos títulos, não IDs de publicação.
 _PART_NUMBER = re.compile(
-    r"\b(?:90YV[A-Z0-9]{4}-[A-Z0-9]{6}|ZT-[A-Z0-9]{6,12}-[A-Z0-9]{3,5}|"
+    r"\b(?:90YV[A-Z0-9]{4}-[A-Z0-9]{6}|ZT-[A-Z0-9]{6,12}-[A-Z0-9]{3,5}(?:-NAC)?|"
     r"912-V\d{3}-\d{3}|GV-[A-Z0-9]{5,20}-\d{1,2}GD)\b(?![-/][A-Z0-9])", re.I
 )
+
+
+def assinatura(item):
+    identidade = gpu_identidade(item.titulo)
+    codigos = set(_PART_NUMBER.findall(item.titulo.upper()))
+    if identidade and len(codigos) == 1 and not _USADO.search(item.titulo):
+        return item.loja, identidade, codigos.pop()
+    return None
 
 
 def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
@@ -170,16 +178,12 @@ def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
         if origem in vistas:
             continue
         vistas.add(origem)
-        chave = origem
-        identidade = gpu_identidade(item.titulo)
-        codigos = set(_PART_NUMBER.findall(item.titulo.upper()))
-        if identidade and len(codigos) == 1 and not _USADO.search(item.titulo):
-            chave = (item.loja, identidade, codigos.pop())
+        chave = assinatura(item) or origem
         grupos.setdefault(chave, []).append(item)
     return list(grupos.values())
 
 
-# Domínios de destino explícitos; não seguimos encurtadores de afiliados.
+# Domínios de destino explícitos; encurtadores passam por validação separada.
 DESTINOS = {
     "pichau": ("pichau", "www.pichau.com.br"),
     "terabyte": ("terabyte", "www.terabyteshop.com.br"),
@@ -189,10 +193,51 @@ DESTINOS = {
 }
 
 
+def produto_ml(url):
+    link = urlsplit(url)
+    if link.scheme != "https":
+        return False
+    return bool((link.netloc == "www.mercadolivre.com.br" and
+                 re.fullmatch(r"/(?:[\w-]+/)?(?:up|p)/MLBU?[0-9]+/?", link.path)) or
+                (link.netloc == "produto.mercadolivre.com.br" and
+                 re.fullmatch(r"/MLB-[0-9]+-[\w-]+/?", link.path)))
+
+
+def meli(url, titulo, headers):
+    """Só a vitrine conhecida e seu CTA principal. Não navegar no produto."""
+    identidade = gpu_identidade(titulo)
+    if not identidade or not re.fullmatch(r"https://meli\.la/[A-Za-z0-9]+", url):
+        return None
+    resp = requests.get(url, headers=headers, timeout=8, allow_redirects=False)
+    destino = resp.headers.get("Location", "")
+    if resp.status_code not in (301, 302, 303, 307, 308) or not destino.startswith(
+            "https://www.mercadolivre.com.br/social/hardwarebarato?"):
+        return None
+    pagina = requests.get(destino, headers=headers, timeout=8, allow_redirects=False)
+    if pagina.status_code != 200:
+        return None
+    soup = BeautifulSoup(pagina.text, "html.parser")
+    meta = soup.select_one('meta[property="og:title"]')
+    nome = str(meta.get("content", "")) if meta else ""
+    if gpu_identidade(nome) != identidade or _USADO.search(nome):
+        return None
+    links = {str(a["href"]) for a in soup.select("a[href]") if a.get_text(strip=True) == "Ir para produto"}
+    if len(links) == 1:
+        alvo = links.pop()
+        if produto_ml(alvo):
+            return alvo
+    return None
+
+
 def hardwarebarato(slug, headers):
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-        raise ValueError("Hardware Barato: use o identificador da placa, ex.: rtx-5060-ti-16gb")
-    url = f"https://www.hardwarebarato.com/produtos/placas-de-video/{slug}"
+    if "/" not in slug:
+        slug = "placas-de-video/" + slug
+    partes = slug.split("/")
+    if (partes[0] not in {"placas-de-video", "processadores", "placas-mae", "fontes", "memorias-ram"}
+            or len(partes) != (3 if partes[0] == "placas-mae" else 2)
+            or not all(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", x) for x in partes)):
+        raise ValueError("Hardware Barato: categoria ou identificador inválido")
+    url = f"https://www.hardwarebarato.com/produtos/{slug}"
     resp = requests.get(url, headers=headers, timeout=30, allow_redirects=False)
     resp.raise_for_status()
     if resp.is_redirect is True:
@@ -200,6 +245,7 @@ def hardwarebarato(slug, headers):
     rows = BeautifulSoup(resp.text, "html.parser").select('table[data-slot="table"] tbody tr')
     candidatos = {}
     reconhecidas = 0
+    curtos = 0
     for row in rows:
         cols = row.select("td")
         tag = row.select_one("a[href] [data-valor-real]")
@@ -209,15 +255,32 @@ def hardwarebarato(slug, headers):
         if not re.fullmatch(r"R\$\s*[0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}", valor):
             continue
         reconhecidas += 1
-        destino = DESTINOS.get(cols[1].get_text(strip=True).lower())
+        origem = cols[1].get_text(strip=True).lower()
+        if partes[0] == "memorias-ram":
+            logo = cols[-1].select_one("img[alt]")
+            origem = str(logo["alt"]).strip().lower().replace(" ", "-") if logo else ""
+        destino = DESTINOS.get(origem)
         if not destino:
             continue
         loja, host = destino
-        href = tag.find_parent("a")["href"]
+        anchor = tag.find_parent("a")
+        if not anchor:
+            continue
+        href = str(anchor["href"])
+        nome = " ".join(cols[0].stripped_strings)
+        if loja == "mercadolivre":
+            if href.startswith("https://meli.la/") and curtos < 2 and gpu_identidade(nome):
+                curtos += 1
+                try:
+                    href = meli(href, nome, headers) or ""
+                except (requests.RequestException, ValueError):
+                    continue
+            if not produto_ml(href):
+                continue
+            host = urlsplit(href).netloc
         link = urlsplit(href)
         if link.scheme != "https" or link.netloc.lower() != host or len(link.path) < 2:
             continue
-        nome = " ".join(cols[0].stripped_strings)
         preco = float(valor[2:].strip().replace(".", "").replace(",", "."))
         if not nome or not math.isfinite(preco) or preco <= 0 or _USADO.search(nome):
             continue
@@ -226,6 +289,19 @@ def hardwarebarato(slug, headers):
     if not reconhecidas:
         raise ValueError("Hardware Barato: tabela de preços não reconhecida")
     return list(candidatos.values())
+
+
+def modelo_hb(gpu, memoria):
+    match = re.fullmatch(r"(rtx|gtx|rx)([0-9]{3,4})(ti|tisuper|super|xt|xtx|gre)?", _normalizar(gpu or ""))
+    if not match:
+        raise ValueError("hardwarebarato automático requer gpu")
+    serie, numero, variante = match.groups()
+    slug = f"{serie}-{numero}" + ("-" + variante.replace("tisuper", "ti-super") if variante else "")
+    if slug in {"rtx-3060", "rtx-4060-ti", "rtx-5060-ti", "rx-9060-xt"}:
+        if not memoria:
+            raise ValueError(f"{slug}: informe vram_gb")
+        slug += f"-{memoria}gb"
+    return slug
 
 
 def fontes(destino):
@@ -291,7 +367,7 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
     if opt.loja in ("magalu", "todas"):
         print("Zoom: data de atualização do preço não confirmada.")
     if opt.loja == "hardwarebarato":
-        print("Hardware Barato: preços indiretos, sem data confirmada; links encurtados excluídos.")
+        print("Hardware Barato: preços indiretos, sem data confirmada; apenas destinos de produto aceitos.")
     elif opt.loja != "magalu":
         print(f"Promobit: publicações de até {JANELA_HORAS} h. Busca vazia não confirma falta de estoque.")
     grupos = agrupar(itens)

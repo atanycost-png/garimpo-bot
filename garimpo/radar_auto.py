@@ -6,17 +6,22 @@ import os
 import sqlite3
 import time
 from contextlib import closing
+from pathlib import Path
 
 import requests
 
 from . import descoberta
 from .models import Product
-from .radar import SCHEMA, _abrir, _registrar
+from .radar import _hora, SCHEMA, _abrir, _registrar
 from .telegram import Telegram, brl
 
 log = logging.getLogger("garimpo.radar")
 
 AUTO = """
+CREATE TABLE IF NOT EXISTS radar_saude (
+    consulta TEXT PRIMARY KEY, tentativa INTEGER NOT NULL, sucesso INTEGER,
+    estado TEXT NOT NULL, quantidade INTEGER, falhas INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS radar_por_publicacao ON radar_eventos(fonte, loja, codigo, id);
 CREATE TABLE IF NOT EXISTS radar_inicializado (consulta TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS radar_pendentes (
@@ -24,6 +29,35 @@ CREATE TABLE IF NOT EXISTS radar_pendentes (
     reserva INTEGER NOT NULL DEFAULT 0
 );
 """
+
+
+def registrar_saude(db, chave, quantidade=None, erro=None):
+    agora = int(time.time())
+    estado = erro or ("ok" if quantidade else "vazio")
+    with db:
+        db.execute("""INSERT INTO radar_saude VALUES (?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(consulta) DO UPDATE SET tentativa=excluded.tentativa,
+                      sucesso=COALESCE(excluded.sucesso, radar_saude.sucesso),
+                      estado=excluded.estado, quantidade=excluded.quantidade,
+                      falhas=CASE WHEN excluded.sucesso IS NULL THEN radar_saude.falhas+1 ELSE 0 END""",
+                   (chave, agora, None if erro else agora, estado, quantidade, int(bool(erro))))
+
+
+def mostrar_saude(path):
+    arquivo = Path(path).resolve()
+    if not arquivo.is_file():
+        print("Radar automático sem consultas.")
+        return
+    with closing(sqlite3.connect(arquivo.as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='radar_saude'").fetchone():
+            print("Radar automático sem consultas.")
+            return
+        for chave, ts, sucesso, estado, n, falhas in db.execute(
+                "SELECT * FROM radar_saude ORDER BY tentativa DESC, consulta"):
+            fonte, loja, termo, gpu, vram = json.loads(chave)
+            print(f"{fonte}/{loja} {termo} {gpu or ''} {vram or ''} | {estado} | "
+                  f"candidatos={n if n is not None else '-'} | falhas={falhas} | "
+                  f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
 
 
 def mensagem(row):
@@ -67,9 +101,14 @@ class Radar:
             if (not isinstance(regra, dict) or not isinstance(regra.get("termo"), str)
                     or not descoberta._normalizar(regra["termo"])
                     or regra.get("loja", "todas") not in ("todas", "hardwarebarato", *descoberta.PROMOBIT)
-                    or set(regra) - {"termo", "loja", "gpu", "vram_gb"}):
+                    or not isinstance(regra.get("hardwarebarato", False), bool)
+                    or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato"}):
                 raise SystemExit("radar.buscas: confira termo, loja, gpu e vram_gb")
             try:
+                if regra.get("hardwarebarato"):
+                    if regra.get("loja", "todas") != "todas":
+                        raise ValueError("hardwarebarato automático requer loja: todas")
+                    descoberta.modelo_hb(regra.get("gpu"), regra.get("vram_gb"))
                 Product("radar", regra["termo"], [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"))
             except (ValueError, TypeError, AttributeError) as exc:
                 raise SystemExit(f"radar.buscas: {exc}") from exc
@@ -105,20 +144,32 @@ class Radar:
                           os.getenv("TELEGRAM_RADAR_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID"))
             if simular:
                 tg = None
+            feitas = set()
+            enviados = {}
             for regra in self.buscas:
                 termo = regra["termo"].strip()
                 filtro = Product("radar", termo, [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"))
-                for fonte, loja in descoberta.fontes(regra.get("loja", "todas")):
+                consultas = [(f, l, termo) for f, l in descoberta.fontes(regra.get("loja", "todas"))]
+                if regra.get("hardwarebarato"):
+                    consultas.append(("Hardware Barato", "hardwarebarato",
+                                      descoberta.modelo_hb(filtro.gpu, filtro.vram_gb)))
+                for fonte, loja, termo in consultas:
+                    chave = json.dumps([fonte, loja, termo.casefold(), filtro.gpu, filtro.vram_gb])
+                    if chave in feitas:
+                        continue
+                    feitas.add(chave)
                     try:
                         itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro)
                     except (ValueError, requests.RequestException) as exc:
+                        status = getattr(getattr(exc, "response", None), "status_code", None)
+                        registrar_saude(db, chave, erro=f"HTTP {status}" if status else type(exc).__name__)
                         log.warning("Radar %s/%s: consulta falhou (%s)", fonte, loja, type(exc).__name__)
                         continue
+                    registrar_saude(db, chave, len(itens))
                     log.info("Radar %s/%s: %d candidatos para %s", fonte, loja, len(itens), termo)
-                    chave = json.dumps([fonte, loja, termo.casefold(), filtro.gpu, filtro.vram_gb])
-                    self.processar(db, chave, itens, fim, tg)
+                    self.processar(db, chave, itens, fim, tg, enviados)
 
-    def processar(self, db, chave, itens, encerradas, tg):
+    def processar(self, db, chave, itens, encerradas, tg, enviados):
         eventos = {}
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -134,9 +185,9 @@ class Radar:
                     if self.elegivel(row):
                         db.execute("INSERT INTO radar_pendentes(evento) VALUES (?)", (evento,))
         for item in itens:
-            self.entregar(db, item, tg)
+            self.entregar(db, item, tg, enviados)
 
-    def entregar(self, db, item, tg):
+    def entregar(self, db, item, tg, enviados):
         with db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT e.*, o.link FROM radar_eventos e
@@ -149,8 +200,14 @@ class Radar:
                              (item.fonte, item.loja, item.codigo, time.time())).fetchone()
             if not row or not self.elegivel(row):
                 return
+            identidade = descoberta.assinatura(item)
+            chave = (identidade, row["centavos"], row["cupom"], row["tipo"], row["anterior"], row["cupom_anterior"])
+            if identidade and chave in enviados and enviados[chave] != item.fonte:
+                db.execute("DELETE FROM radar_pendentes WHERE evento=?", (row["id"],))
+                return
             db.execute("UPDATE radar_pendentes SET reserva=? WHERE evento=?", (int(time.time()) + 120, row['id']))
         if tg is None:
+            enviados[chave] = item.fonte
             print("[SIMULAÇÃO]", mensagem(row))
             return
         try:
@@ -160,6 +217,7 @@ class Radar:
             ok = False
         with db:
             if ok:
+                enviados[chave] = item.fonte
                 db.execute("UPDATE radar_eventos SET notificado_em=? WHERE id=?", (int(time.time()), row['id']))
                 db.execute("DELETE FROM radar_pendentes WHERE evento=?", (row['id'],))
             else:

@@ -395,6 +395,10 @@ def main(argv: list[str]) -> None:
         from .descoberta import cobertura
         cobertura(argv[2:], HEADERS)
         return
+    if argv[1:] == ["radar", "saude"]:
+        from .radar_auto import mostrar_saude
+        mostrar_saude(os.environ.get("DB_PATH", "data/garimpo.db"))
+        return
     if argv[1:] == ["radar", "simular"]:
         from .radar_auto import Radar
         geral, _ = load_config(os.environ.get("CONFIG", "config.yaml"))

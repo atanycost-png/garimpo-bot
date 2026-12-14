@@ -102,7 +102,8 @@ radar:
       termo: "rtx 5060 ti"
       gpu: RTX 5060 Ti
       vram_gb: 16
-    # Fonte opcional por modelo, fora de "todas":
+      hardwarebarato: true  # deduz a página da GPU; opcional
+    # Alternativa manual por modelo:
     # - loja: hardwarebarato
     #   termo: rtx-5060-ti-16gb
     #   gpu: RTX 5060 Ti
