@@ -88,6 +88,23 @@ produtos:
   #     herdar_limites: true
   #   buscas: {amazon: ["rtx 5060 ti"], kabum: ["rtx 5060 ti"]}
 
+  # ryzen-5700x3d:
+  #   nome: Ryzen 7 5700X3D
+  #   cpu: Ryzen 7 5700X3D
+  #   buscas: {kabum: ["ryzen 7 5700x3d"]}
+  #   radar: {ativo: true, fontes: [zoom, promobit, hardwarebarato]}
+
+  # ram-32:
+  #   nome: DDR4 32 GB (2x16) desktop
+  #   ram:
+  #     tipo: DDR4
+  #     capacidade_gb: 32
+  #     frequencia: 3200
+  #     modulos: 2
+  #     formato: desktop
+  #   buscas: {kabum: ["memoria ddr4 32gb 3200"]}
+  #   radar: {ativo: true, fontes: [hardwarebarato]}
+
   # cooler-url:
   #   nome: Corsair Nautilus 360
   #   urls: ["https://www.kabum.com.br/produto/688182"]

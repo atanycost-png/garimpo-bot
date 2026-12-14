@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from .descoberta import Candidato, JANELA_HORAS
-from .telegram import brl
+from .telegram import brl, quantidade
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS radar_ofertas (
@@ -105,7 +105,7 @@ def mostrar(path: str, historico: bool) -> None:
             print("Radar sem registros.")
             return
         rows = db.execute(f"SELECT * FROM {tabela} ORDER BY {ordem} LIMIT 50").fetchall()
-    print(f"Radar: {len(rows)} registros recentes (limite 50). Preços anunciados, não confirmados.")
+    print(f"Radar: {quantidade(len(rows), 'registro recente', 'registros recentes')} (limite 50). Preços anunciados, não confirmados.")
     agora = int(time.time())
     for row in rows:
         origem = f"{row['loja']} via {row['fonte']} #{row['codigo']}"

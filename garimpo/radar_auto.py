@@ -12,9 +12,8 @@ from pathlib import Path
 import requests
 
 from . import descoberta, regras_radar as regras
-from .models import Product
 from .radar import _hora, SCHEMA, _abrir, _registrar
-from .telegram import Telegram, brl
+from .telegram import Telegram, brl, quantidade
 
 log = logging.getLogger("garimpo.radar")
 
@@ -44,6 +43,14 @@ def registrar_saude(db, chave, quantidade=None, erro=None):
                    (chave, agora, None if erro else agora, estado, quantidade, int(bool(erro))))
 
 
+def rotulo(fonte, loja, termo, gpu, vram):
+    origem = fonte if loja == "hardwarebarato" else f"{fonte}/{loja}"
+    nome = gpu or termo
+    if gpu and vram:
+        nome += f" {vram}GB"
+    return f"{origem} | {nome}"
+
+
 def mostrar_saude(path):
     arquivo = Path(path).resolve()
     if not arquivo.is_file():
@@ -56,8 +63,8 @@ def mostrar_saude(path):
         for chave, ts, sucesso, estado, n, falhas in db.execute(
                 "SELECT * FROM radar_saude ORDER BY tentativa DESC, consulta"):
             fonte, loja, termo, gpu, vram = json.loads(chave)
-            print(f"{fonte}/{loja} {termo} {gpu or ''} {vram or ''} | {estado} | "
-                  f"candidatos={n if n is not None else '-'} | falhas={falhas} | "
+            total = quantidade(n, "oferta") if n is not None else "—"
+            print(f"{rotulo(fonte, loja, termo, gpu, vram)} | {estado} | {total} | falhas={falhas} | "
                   f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
 
 
@@ -106,15 +113,14 @@ class Radar:
                     or regra.get("loja", "todas") not in ("todas", "hardwarebarato", *descoberta.PROMOBIT)
                     or not isinstance(regra.get("hardwarebarato", False), bool)
                     or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato",
-                                     "incluir", "excluir", "fontes", "alvo", "teto"}):
+                                     "incluir", "excluir", "fontes", "alvo", "teto", "cpu", "ram"}):
                 raise SystemExit("radar.buscas: confira termo, loja, gpu e vram_gb")
             try:
                 regras.validar(regra)
                 if regra.get("hardwarebarato"):
                     if regra.get("loja", "todas") != "todas":
                         raise ValueError("hardwarebarato automático requer loja: todas")
-                    descoberta.modelo_hb(regra.get("gpu"), regra.get("vram_gb"))
-                Product("radar", regra["termo"], [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"))
+                    regras.modelo_hb(regra)
             except (ValueError, TypeError, AttributeError, re.error) as exc:
                 raise SystemExit(f"radar.buscas: {exc}") from exc
 
@@ -163,7 +169,7 @@ class Radar:
                 correspondencias = {item: [r for r in grupo if regras.aceita(r, item.titulo)] for item in itens}
                 itens = [item for item, filtros in correspondencias.items() if filtros]
                 registrar_saude(db, chave, len(itens))
-                log.info("Radar %s/%s: %d candidatos para %s", fonte, loja, len(itens), termo)
+                log.info("Radar %s: %s", rotulo(*chave_consulta), quantidade(len(itens), "candidato"))
                 lotes[chave] = ([(item, correspondencias[item]) for item in itens], fim)
             self.processar(db, lotes, tg)
 

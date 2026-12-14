@@ -7,7 +7,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -193,6 +193,21 @@ DESTINOS = {
 }
 
 
+def limpar_ml(url):
+    """Remove rastreamento sem perder o anúncio selecionado nem o vendedor."""
+    partes = urlsplit(url)
+    parametros = dict(parse_qsl(partes.query))
+    fragmento = dict(parse_qsl(partes.fragment))
+    manter = {k: v for k, v in parametros.items() if k in {
+        "pdp_filters", "seller_id", "item_id", "variation", "variation_id", "attributes"}}
+    wid = parametros.get("wid") or fragmento.get("wid", "")
+    if re.fullmatch(r"MLB[0-9]+", wid) and "item_id" not in manter:
+        manter.setdefault("pdp_filters", "item_id:" + wid)
+    if fragmento.get("seller_id", "").isdigit():
+        manter.setdefault("seller_id", fragmento["seller_id"])
+    return partes._replace(query=urlencode(manter), fragment="").geturl()
+
+
 def produto_ml(url):
     link = urlsplit(url)
     if link.scheme != "https":
@@ -277,6 +292,7 @@ def hardwarebarato(slug, headers):
                     continue
             if not produto_ml(href):
                 continue
+            href = limpar_ml(href)
             host = urlsplit(href).netloc
         link = urlsplit(href)
         if link.scheme != "https" or link.netloc.lower() != host or len(link.path) < 2:

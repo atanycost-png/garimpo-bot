@@ -5,6 +5,10 @@ import logging
 log = logging.getLogger(__name__)
 
 
+def quantidade(n, nome, plural=None):
+    return f"{n} {nome if n == 1 else (plural or nome + 's')}"
+
+
 def brl(v: float) -> str:
     s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"R$ {s}"

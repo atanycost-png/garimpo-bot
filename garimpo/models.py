@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from .hardware import cpu_matches, cpu_slug, ram_matches, validar_ram
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
@@ -89,7 +90,16 @@ class Product:
     vram_gb: int | None = None
     urls: list[str] = field(default_factory=list)
 
+    cpu: str | None = None
+    ram: dict | None = None
+
     def __post_init__(self):
+        if sum(x is not None for x in (self.gpu, self.cpu, self.ram)) > 1:
+            raise ValueError("Escolha apenas um tipo: gpu, cpu ou ram")
+        if self.ram is not None:
+            validar_ram(self.ram)
+        if self.cpu is not None:
+            cpu_slug(self.cpu)
         # Converter apenas URLs reconhecidas em IDs. O adaptador reconstrói o destino.
         if not isinstance(self.urls, list):
             raise ValueError(f"{self.key}: urls deve ser uma lista")
@@ -140,6 +150,10 @@ class Product:
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
             return False
         name = offer.name
+        if self.ram and not ram_matches(name, self.ram):
+            return False
+        if self.cpu and not cpu_matches(name, self.cpu):
+            return False
         if self.gpu and not gpu_matches(name, self.gpu, self.vram_gb):
             return False
         if not all(re.search(p, name, re.IGNORECASE) for p in self.incluir):

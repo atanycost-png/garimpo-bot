@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from . import descoberta
 from .models import Product
+from .hardware import cpu_matches, cpu_slug, ram_matches
 
 
 FONTES = {"zoom": "Zoom", "promobit": "Promobit", "hardwarebarato": "Hardware Barato"}
@@ -38,9 +39,9 @@ def derivar(produto, cfg, alertar_teto):
         regra[campo] = getattr(produto, campo) + extras
     if not produto.aceitar_openbox:
         regra["excluir"].append(descoberta._USADO.pattern)
-    regra.update(gpu=produto.gpu, vram_gb=produto.vram_gb)
+    regra.update(gpu=produto.gpu, vram_gb=produto.vram_gb, cpu=produto.cpu, ram=produto.ram)
     regra.setdefault("termo", next((t for termos in produto.buscas.values() for t in termos),
-                                   produto.gpu or produto.nome))
+                                   produto.gpu or produto.cpu or produto.nome))
     return regra
 
 
@@ -53,7 +54,20 @@ def centavos(valor):
     return int(numero * 100)
 
 
+def modelo_hb(regra):
+    if regra.get("cpu"):
+        return "processadores/" + cpu_slug(regra["cpu"])
+    if regra.get("ram"):
+        ram = regra["ram"]
+        if not ram.get("frequencia"):
+            raise ValueError("Hardware Barato automático para RAM exige frequencia")
+        return f"memorias-ram/{ram['tipo'].lower()}-{ram['capacidade_gb']}gb-{ram['frequencia']}"
+    return descoberta.modelo_hb(regra.get("gpu"), regra.get("vram_gb"))
+
+
 def validar(regra):
+    Product("radar", regra["termo"], [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"),
+            cpu=regra.get("cpu"), ram=regra.get("ram"))
     for campo in ("incluir", "excluir"):
         filtros = regra.get(campo, [])
         if not isinstance(filtros, list) or not all(isinstance(f, str) and f.strip() for f in filtros):
@@ -71,7 +85,7 @@ def validar(regra):
                 or regra.get("loja", "todas") != "todas" or "hardwarebarato" in regra):
             raise ValueError("use fontes com loja: todas, sem a opção hardwarebarato")
         if "hardwarebarato" in fontes:
-            descoberta.modelo_hb(regra.get("gpu"), regra.get("vram_gb"))
+            modelo_hb(regra)
 
 
 def consultas(buscas):
@@ -83,7 +97,7 @@ def consultas(buscas):
         lotes = [(f, l, termo) for f, l in descoberta.fontes(regra.get("loja", "todas"))
                  if not fontes or f in fontes]
         if regra.get("hardwarebarato") or "Hardware Barato" in fontes:
-            lotes.append(("Hardware Barato", "hardwarebarato", descoberta.modelo_hb(filtro.gpu, filtro.vram_gb)))
+            lotes.append(("Hardware Barato", "hardwarebarato", modelo_hb(regra)))
         for fonte, loja, busca in lotes:
             chave = (fonte, loja, busca.casefold(), filtro.gpu, filtro.vram_gb)
             grupos.setdefault(chave, (busca, filtro, []))[2].append(regra)
@@ -91,6 +105,10 @@ def consultas(buscas):
 
 
 def aceita(regra, titulo):
+    if regra.get("cpu") and not cpu_matches(titulo, regra["cpu"]):
+        return False
+    if regra.get("ram") and not ram_matches(titulo, regra["ram"]):
+        return False
     return (all(re.search(p, titulo, re.I) for p in regra.get("incluir", []))
             and not any(re.search(p, titulo, re.I) for p in regra.get("excluir", [])))
 

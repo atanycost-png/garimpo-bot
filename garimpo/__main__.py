@@ -31,7 +31,7 @@ from .db import DB
 from .models import Limits, Offer, Product, level
 from .stores import STORES, get_store
 from .stores.catalogo import ErroCatalogo
-from .telegram import Telegram, brl
+from .telegram import Telegram, brl, quantidade
 
 log = logging.getLogger("garimpo")
 
@@ -66,7 +66,7 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
         try:
             dados = dict(campos or {})
             radar = dados.pop("radar", {})
-            if dados.get("gpu"):
+            if any(k in dados for k in ("gpu", "cpu", "ram")):
                 dados.setdefault("incluir", [])
             p = Product(key=chave, **dados)
             regra = derivar(p, radar, (cfg.get("geral") or {}).get("alertar_teto", True))
@@ -142,9 +142,9 @@ class Garimpo:
             return p.manual_limits
         c, a = s["parcelado"], s["avista"]
         auto_cartao = c is not None and s["dias_parcelado"] >= minimo
-        origem = f"auto ({s['dias_com_dados']} dias à vista, {s['dias_parcelado']} no cartão)"
+        origem = f"auto ({quantidade(s['dias_com_dados'], 'dia')} à vista, {s['dias_parcelado']} no cartão)"
         if not auto_cartao:
-            origem = f"auto à vista ({s['dias_com_dados']} dias), cartão manual"
+            origem = f"auto à vista ({quantidade(s['dias_com_dados'], 'dia')}), cartão manual"
         return Limits(
             alvo_parcelado=round(c["p25"], 2) if auto_cartao else p.alvo_parcelado,
             teto_parcelado=round(c["mediana"], 2) if auto_cartao else p.teto_parcelado,
@@ -249,7 +249,7 @@ class Garimpo:
             melhores = f"{brl(vista.price_avista)} à vista ({vista.store} - {vista.seller})"
             if cartao:
                 melhores += f" / {brl(cartao.price_parcelado)} parcelado ({cartao.store} - {cartao.seller})"
-            log.info("[%s] %d ofertas | %s | limites %s", p.key, len(ofertas), melhores, lim.origem)
+            log.info("[%s] %s | %s | limites %s", p.key, quantidade(len(ofertas), "oferta"), melhores, lim.origem)
 
             for o in sorted(ofertas, key=lambda o: o.preco_ref):
                 nivel = level(o, lim)
@@ -328,7 +328,7 @@ class Garimpo:
         dias = int(self.geral.get("historico_dias", 365))
         apagadas = self.db.prune(dias)
         if apagadas:
-            log.info("Histórico: %d observações com mais de %d dias apagadas", apagadas, dias)
+            log.info("Histórico: %s com mais de %s", quantidade(apagadas, "observação removida", "observações removidas"), quantidade(dias, "dia"))
 
     def enviar_resumo(self) -> None:
         hoje = time.strftime("%Y-%m-%d")
@@ -348,7 +348,7 @@ class Garimpo:
                 for label, values, count in (("À vista", s["avista"], s["dias_com_dados"]),
                                              ("Cartão", s["parcelado"], s["dias_parcelado"])):
                     if values:
-                        linhas.append(f"{label} ({count} dias): mín {brl(values['min'])} | "
+                        linhas.append(f"{label} ({quantidade(count, 'dia')}): mín {brl(values['min'])} | "
                                       f"p25 {brl(values['p25'])} | mediana {brl(values['mediana'])}")
             linhas.append(self._linha_limites(self.limits(p)))
         self.tg.send("\n".join(linhas))
@@ -358,7 +358,7 @@ class Garimpo:
         if self.radar.ativo:
             threading.Thread(target=self.radar.loop, name="radar", daemon=True).start()
         intervalo = max(INTERVALO_MINIMO_SEG, float(self.geral.get("intervalo_minutos", 3)) * 60)
-        log.info("Garimpo iniciado: %d produtos, a cada %.0f s", len(self.produtos), intervalo)
+        log.info("Garimpo iniciado: %s, a cada %.0f s", quantidade(len(self.produtos), "produto"), intervalo)
         while True:
             inicio = time.time()
             try:
@@ -389,10 +389,10 @@ class Garimpo:
                 print(f"{p.nome}: sem dados ainda")
                 continue
             a, c = s["avista"], s["parcelado"]
-            print(f"\n{p.nome} — últimos {dias} dias ({s['dias_com_dados']} dias com dados)")
+            print(f"\n{p.nome} — {'último' if dias == 1 else 'últimos'} {quantidade(dias, 'dia')} ({quantidade(s['dias_com_dados'], 'dia')} com dados)")
             print(f"  À vista:   mín {brl(a['min'])} | p25 {brl(a['p25'])} | mediana {brl(a['mediana'])}")
             if c:
-                print(f"  Parcelado ({s['dias_parcelado']} dias): mín {brl(c['min'])} | "
+                print(f"  Parcelado ({quantidade(s['dias_parcelado'], 'dia')}): mín {brl(c['min'])} | "
                       f"p25 {brl(c['p25'])} | mediana {brl(c['mediana'])}")
             else:
                 print("  Parcelado: sem dados")
@@ -457,7 +457,7 @@ def main(argv: list[str]) -> None:
             flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
             cartao = "só à vista" if o.so_pix else brl(o.price_parcelado)
             print(f"{cartao:>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
-        print(f"\n{len(ofertas)} ofertas (parcelado | à vista | vendedor | nome)")
+        print(f"\n{quantidade(len(ofertas), 'oferta')} (parcelado | à vista | vendedor | nome)")
     elif cmd == "test-telegram":
         ok = g.tg.send("⛏️ Garimpo conectado!")
         print("✅ Mensagem enviada ao Telegram." if ok else "❌ Não foi possível enviar. Veja o erro acima.")

@@ -304,7 +304,7 @@ produtos:
       herdar_limites: true
 ```
 
-No `run`, habilite o radar global e o do produto. `once` permanece direto. `radar simular` usa banco temporário e simula novas publicações, mesmo com o interruptor global desligado. Usa o primeiro termo de busca direta (ou GPU/nome se não houver); `radar.termo` dentro do produto substitui essa escolha. Sem `fontes`, usa Zoom e Promobit. Hardware Barato automático requer GPU; use uma busca independente por caminho para outras categorias.
+No `run`, habilite o radar global e o do produto. `once` permanece direto. `radar simular` usa banco temporário e simula novas publicações, mesmo com o interruptor global desligado. Usa o primeiro termo de busca direta (ou GPU/CPU/nome se não houver); `radar.termo` dentro do produto substitui essa escolha. Sem `fontes`, usa Zoom e Promobit. Hardware Barato automático aceita GPU, CPU ou RAM com frequência; use uma busca independente por caminho para outras categorias.
 
 - Com `herdar_limites: true`, usa somente referências **manuais** `alvo_avista` e `teto_avista` (`geral.alertar_teto: false` desativa o teto herdado). Sem referência habilitada a configuração é rejeitada. Não presume PIX, parcelas nem vendedor; não importa estatísticas automáticas. Produtos com restrição de vendedor não podem ativar a herança de cadastro.
 - Para limites próprios, omita `herdar_limites` e use `alvo` e/ou `teto` no radar do produto ou em `radar.buscas`. Valores em reais, inclusivos. Só alvo equivale a limitar pelo alvo. Sem limites próprios ou herança não há filtro por preço.
@@ -312,3 +312,35 @@ No `run`, habilite o radar global e o do produto. `once` permanece direto. `rada
 - Remova a busca independente antiga se ela duplicar o produto. As regras são alternativas: uma regra sem teto pode permitir um aviso que outra bloquearia. Consultas iguais compartilham a coleta. A mesma publicação é registrada uma vez por rodada.
 
 Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p33.sh`.
+
+### Filtros de CPU e RAM
+
+Use um tipo por produto (`gpu`, `cpu` ou `ram`). Exemplo de entradas em `produtos`:
+
+```yaml
+produtos:
+  ryzen-5700x3d:
+    nome: Ryzen 7 5700X3D
+    cpu: Ryzen 7 5700X3D
+    buscas: {kabum: ["ryzen 7 5700x3d"]}
+    radar: {ativo: true, fontes: [zoom, promobit, hardwarebarato]}
+
+  ram-32:
+    nome: DDR4 32 GB (2x16) desktop
+    ram:
+      tipo: DDR4
+      capacidade_gb: 32
+      frequencia: 3200
+      modulos: 2
+      formato: desktop
+    buscas: {kabum: ["memoria ddr4 32gb 3200"]}
+    radar: {ativo: true, fontes: [hardwarebarato]}
+```
+
+O monitor e o radar automático aplicam os mesmos filtros ao título, além de `incluir` e `excluir`. A busca independente em `radar.buscas` também aceita `cpu` e `ram`. A configuração não altera retroativamente as observações salvas.
+
+- CPU: informe a família e o modelo com sufixo (Ryzen 5 5500, Intel Core i5-12400F, Core Ultra 5 225F). O filtro rejeita outros sufixos, kits e indícios de computador completo. Não reconhece anúncios que trazem só o código de fabricante.
+- RAM: `tipo` (DDR3, DDR4, DDR5) e `capacidade_gb` total são obrigatórios. `frequencia` é um inteiro como 3200. `modulos` exige composição explícita como 2x16GB ou 16GB x 2. `formato: desktop` exige desktop, DIMM ou UDIMM; `notebook` exige SO-DIMM, notebook ou laptop. Omitir formato permite ambos. Não assume que 32GB é um pente único. Se um requisito não estiver indicado, a oferta é descartada.
+- No Hardware Barato, o caminho automático de RAM exige frequência e o de CPU depende da existência da página. `vazio` não confirma falta de estoque. Links novos do Mercado Livre descartam rastreamento e mantêm filtros do anúncio e vendedor informados.
+
+Teste sem Telegram nem banco de produção: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p332.sh`.
