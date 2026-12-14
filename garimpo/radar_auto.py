@@ -303,6 +303,8 @@ class Radar:
         except requests.RequestException as exc:
             log.warning("Falha no Telegram do radar (%s)", type(exc).__name__)
             ok = False
+        if not ok:
+            log.warning("Radar: entrega não confirmada; mantendo pendência")
         with db:
             todos = [(codigo,) for codigo in ids + extras]
             if ok:

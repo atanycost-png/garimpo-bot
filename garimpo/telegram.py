@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 
+import requests
+
 log = logging.getLogger(__name__)
 
 
@@ -37,17 +39,17 @@ class Telegram:
         if not self.enabled:
             log.warning("Telegram desativado (falta TELEGRAM_TOKEN/TELEGRAM_CHAT_ID no .env). Mensagem:\n%s", text)
             return False
-        resp = self.session.post(
-            f"https://api.telegram.org/bot{self.token}/sendMessage",
-            json={
-                "chat_id": self.chat_id,
-                "text": text,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            },
-            timeout=20,
-        )
-        if not resp.ok:
-            log.error("Falha no Telegram (%s): %s", resp.status_code, resp.text[:300])
+        try:
+            resp = self.session.post(
+                f"https://api.telegram.org/bot{self.token}/sendMessage",
+                json={"chat_id": self.chat_id, "text": text, "parse_mode": "HTML",
+                      "disable_web_page_preview": True},
+                timeout=20, allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            log.warning("Falha de transporte no Telegram (%s)", type(exc).__name__)
+            return False
+        if not resp.ok or resp.is_redirect is True:
+            log.error("Falha no Telegram (HTTP %s)", resp.status_code)
             return False
         return True

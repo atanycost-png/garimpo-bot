@@ -163,15 +163,20 @@ class Product:
         return True
 
 
-def level(offer: Offer, lim: Limits) -> str | None:
-    """'alvo' (bom negócio), 'teto' (preço aceitável) ou None."""
-    def hit(price, limit):
-        return limit is not None and price <= limit
+def faixas(offer: Offer, lim: Limits) -> dict[str, float]:
+    valores = {"avista": offer.price_avista}
+    if not offer.so_pix:
+        valores["parcelado"] = offer.price_parcelado
+    atingidas = {}
+    for modo, preco in valores.items():
+        for faixa in ("alvo", "teto"):
+            limite = getattr(lim, f"{faixa}_{modo}")
+            if limite is not None and preco <= limite:
+                atingidas[f"{faixa}:{modo}"] = preco
+                break
+    return atingidas
 
-    # quando a loja só informa o PIX, o preço no cartão é desconhecido: só vale o limite à vista
-    parcelado = None if offer.so_pix else offer.price_parcelado
-    if (parcelado is not None and hit(parcelado, lim.alvo_parcelado)) or hit(offer.price_avista, lim.alvo_avista):
-        return "alvo"
-    if (parcelado is not None and hit(parcelado, lim.teto_parcelado)) or hit(offer.price_avista, lim.teto_avista):
-        return "teto"
-    return None
+
+def level(offer: Offer, lim: Limits) -> str | None:
+    niveis = {k.split(":")[0] for k in faixas(offer, lim)}
+    return "alvo" if "alvo" in niveis else "teto" if niveis else None

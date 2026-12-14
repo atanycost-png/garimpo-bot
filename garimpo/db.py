@@ -96,6 +96,36 @@ class DB:
         )
         self.conn.commit()
 
+    def migrar_alertas(self, produto: str) -> None:
+        # Antes de salvar a rodada: uma leitura nova não pode virar referência antiga.
+        with self.conn:
+            antigos = self.conn.execute("""SELECT loja,codigo,nivel,preco,ts FROM alertas
+                        WHERE produto=? AND nivel IN ('alvo','teto')""", (produto,)).fetchall()
+            for loja, codigo, nivel, preco, ts in antigos:
+                chave = (produto, loja, codigo)
+                obs = self.conn.execute("""SELECT preco_avista,preco_parcelado,so_pix FROM observacoes
+                    WHERE produto=? AND loja=? AND codigo=? AND ts<=?
+                    AND CASE WHEN so_pix THEN preco_avista ELSE preco_parcelado END=?
+                    ORDER BY ts DESC,rowid DESC LIMIT 1""", (*chave, ts, preco)).fetchone()
+                if obs:
+                    vista, cartao, pix = obs
+                    valores = {'avista': vista}
+                    if not pix:
+                        valores['parcelado'] = cartao
+                    for modo, valor in valores.items():
+                        self.conn.execute('INSERT OR IGNORE INTO alertas VALUES (?,?,?,?,?,?)',
+                                          (*chave, f'{nivel}:{modo}', valor, ts))
+                self.conn.execute('UPDATE alertas SET nivel=? WHERE produto=? AND loja=? AND codigo=? AND nivel=?',
+                                  ('legado:' + nivel, *chave, nivel))
+
+    def confirmar_alertas(self, produto, oferta, referencias):
+        with self.conn:
+            self.conn.executemany("""INSERT INTO alertas VALUES (?,?,?,?,?,?)
+                ON CONFLICT(produto,loja,codigo,nivel) DO UPDATE SET preco=excluded.preco,ts=excluded.ts
+                WHERE excluded.preco < alertas.preco""", [
+                    (produto, oferta.store, oferta.code, chave, valor, int(time.time()))
+                    for chave, valor in referencias.items()])
+
     def last_alert(self, produto: str, o: Offer, nivel: str) -> float | None:
         row = self.conn.execute(
             "SELECT preco FROM alertas WHERE produto=? AND loja=? AND codigo=? AND nivel=?",

@@ -5,7 +5,7 @@ from contextlib import closing
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
-from .descoberta import Candidato, JANELA_HORAS
+from .descoberta import Candidato, JANELA_HORAS, codigo_hb
 from .telegram import brl, quantidade
 
 SCHEMA = """
@@ -38,10 +38,31 @@ def registrar(path: str, itens: list[Candidato], encerradas=()) -> dict[Candidat
         return _registrar(db, itens, encerradas)
 
 
+def _migrar_ml(db, itens):
+    # A antiga chave só distinguia o caminho. O último link salvo identifica
+    # a publicação sobrevivente. Nunca atribuir seu histórico ao primeiro da lista.
+    caminhos = {codigo_hb(i.link, legado=True) for i in itens
+                if i.fonte == "Hardware Barato" and i.loja == "mercadolivre"}
+    for antigo in caminhos:
+        chave = ("Hardware Barato", "mercadolivre", antigo)
+        where = " WHERE fonte=? AND loja=? AND codigo=?"
+        row = db.execute("SELECT link FROM radar_ofertas" + where, chave).fetchone()
+        if not row:
+            continue
+        novo = codigo_hb(row[0])
+        if novo == antigo or db.execute("SELECT 1 FROM radar_ofertas" + where, (*chave[:2], novo)).fetchone():
+            continue
+        db.execute("UPDATE radar_ofertas SET codigo=?" + where, (novo, *chave))
+        db.execute("UPDATE radar_eventos SET codigo=?" + where, (novo, *chave))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='radar_destaques'").fetchone():
+            db.execute("UPDATE radar_destaques SET codigo=?" + where, (novo, *chave))
+
+
 def _registrar(db, itens, encerradas, eventos=None):
     """Grava um lote dentro da transação do chamador."""
     resultado = {}
     agora = int(time.time())
+    _migrar_ml(db, itens)
     ativas = {(c.fonte, c.loja, c.codigo) for c in itens}
     for chave in set(encerradas) - ativas:
         alteradas = db.execute("""UPDATE radar_ofertas SET encerrada=? WHERE fonte=? AND loja=?
@@ -64,7 +85,7 @@ def _registrar(db, itens, encerradas, eventos=None):
         else:
             if encerrada is not None:
                 mudancas.append("reaberta")
-            if preco != anterior:
+            if anterior is not None and preco != anterior:
                 mudancas.append("queda" if preco < anterior else "alta")
             if cupom != item.cupom:
                 mudancas.append("cupom")

@@ -28,7 +28,7 @@ import requests
 import yaml
 
 from .db import DB
-from .models import Limits, Offer, Product, level
+from .models import Limits, Offer, Product, faixas, level
 from .stores import STORES, get_store
 from .stores.catalogo import ErroCatalogo
 from .telegram import Telegram, brl, quantidade
@@ -243,6 +243,7 @@ class Garimpo:
 
             lim = self.limits(p)  # calculado ANTES de salvar a rodada atual
             menor_antes = self.db.min_ever(p.key)
+            self.db.migrar_alertas(p.key)
             self.db.save(p.key, ofertas)
             vista = min(ofertas, key=lambda o: o.price_avista)
             cartao = min((o for o in ofertas if not o.so_pix), key=lambda o: o.price_parcelado, default=None)
@@ -259,15 +260,22 @@ class Garimpo:
                     continue
                 if nivel == "teto" and not self.geral.get("alertar_teto", True):
                     continue
-                anterior = self.db.last_alert(p.key, o, nivel)
-                if anterior is not None and o.preco_ref > anterior * (1 - QUEDA_MINIMA_REALERTA):
+                referencias = faixas(o, lim)
+                if not self.geral.get("alertar_teto", True):
+                    referencias = {k: v for k, v in referencias.items() if k.startswith("alvo:")}
+                for chave, valor in referencias.items():
+                    anterior = self.db.last_alert(p.key, o, chave)
+                    if anterior is None or valor <= anterior * (1 - QUEDA_MINIMA_REALERTA):
+                        break
+                else:
                     continue
                 recorde = not o.so_pix and menor_antes is not None and o.price_parcelado < menor_antes
-                self.tg.send(self._mensagem(p, o, nivel, recorde, lim))
-                self.db.mark_alert(p.key, o, nivel, o.preco_ref)
-                if nivel == "alvo":
-                    # evita um "abaixo do teto" depois, quando o preço SUBIR do alvo para a faixa do teto
-                    self.db.mark_alert(p.key, o, "teto", o.preco_ref)
+                if self.tg.send(self._mensagem(p, o, nivel, recorde, lim)) is not True:
+                    continue
+                # Ao subir do alvo ao teto da mesma modalidade, não repetir.
+                referencias.update({k.replace("alvo:", "teto:"): v for k, v in referencias.items()
+                                    if k.startswith("alvo:")})
+                self.db.confirmar_alertas(p.key, o, referencias)
 
         self.talvez_resumo()
 

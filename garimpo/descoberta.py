@@ -208,6 +208,19 @@ def limpar_ml(url):
     return partes._replace(query=urlencode(manter), fragment="").geturl()
 
 
+def codigo_hb(url, *, legado=False):
+    link = urlsplit(url)
+    chave = link.netloc.lower() + link.path.rstrip("/")
+    if not legado and produto_ml(url):
+        dados = dict(parse_qsl(urlsplit(limpar_ml(url)).query))
+        filtro = dados.get("pdp_filters", "")
+        if re.fullmatch(r"item_id:MLB[0-9]+", filtro):
+            dados.setdefault("item_id", dados.pop("pdp_filters").split(":")[1])
+        if dados:
+            chave += "?" + urlencode(sorted(dados.items()))
+    return hashlib.sha256(chave.encode()).hexdigest()[:24]
+
+
 def produto_ml(url):
     link = urlsplit(url)
     if link.scheme != "https":
@@ -266,7 +279,7 @@ def hardwarebarato(slug, headers):
         tag = row.select_one("a[href] [data-valor-real]")
         if len(cols) < 4 or not tag:
             continue
-        valor = tag["data-valor-real"].strip()
+        valor = str(tag["data-valor-real"]).strip()
         if not re.fullmatch(r"R\$\s*[0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}", valor):
             continue
         reconhecidas += 1
@@ -300,7 +313,7 @@ def hardwarebarato(slug, headers):
         preco = float(valor[2:].strip().replace(".", "").replace(",", "."))
         if not nome or not math.isfinite(preco) or preco <= 0 or _USADO.search(nome):
             continue
-        codigo = hashlib.sha256((host + link.path.rstrip("/")).encode()).hexdigest()[:24]
+        codigo = codigo_hb(href)
         candidatos[codigo] = Candidato(loja, "Hardware Barato", codigo, nome, preco, href)
     if not reconhecidas:
         raise ValueError("Hardware Barato: tabela de preços não reconhecida")
