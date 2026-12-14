@@ -114,6 +114,8 @@ produtos:
 radar:
   ativo: false
   intervalo_minutos: 15
+  historico_dias: 90  # retenção exclusiva do radar automático
+  # incluir_no_resumo: true  # padrão: só se os chats forem iguais
   avisar_primeira_rodada: false
   alertar_novas: true
   alertar_quedas: true

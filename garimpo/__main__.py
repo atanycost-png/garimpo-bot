@@ -323,17 +323,26 @@ class Garimpo:
         hoje = time.strftime("%Y-%m-%d")
         if time.strftime("%H:%M") < hora or self.db.get_meta("ultimo_resumo") == hoje:
             return
-        self.enviar_resumo()
-        self.db.set_meta("ultimo_resumo", hoje)
+        if self.db.get_meta("ultima_limpeza_direta") != hoje:
+            self.limpar_historico()
+            self.db.set_meta("ultima_limpeza_direta", hoje)
+        if self.enviar_resumo():
+            self.db.set_meta("ultimo_resumo", hoje)
+
+    def limpar_historico(self):
         dias = int(self.geral.get("historico_dias", 365))
         apagadas = self.db.prune(dias)
         if apagadas:
             log.info("Histórico: %s com mais de %s", quantidade(apagadas, "observação removida", "observações removidas"), quantidade(dias, "dia"))
 
-    def enviar_resumo(self) -> None:
+    def montar_resumo(self) -> str:
         hoje = time.strftime("%Y-%m-%d")
         dias = int(self.geral.get("auto_dias", 30))
         linhas = [f"📊 <b>Resumo do Garimpo</b> — {time.strftime('%d/%m')}"]
+        separado = os.getenv("TELEGRAM_RADAR_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID")
+        integrar = self.radar.ativo and self.radar.cfg.get("incluir_no_resumo", separado == os.getenv("TELEGRAM_CHAT_ID"))
+        if integrar:
+            linhas.append("🏪 <b>Monitor direto</b>")
         for p in self.produtos:
             linhas.append(f"\n<b>{html.escape(p.nome)}</b>")
             precos = []
@@ -351,7 +360,13 @@ class Garimpo:
                         linhas.append(f"{label} ({quantidade(count, 'dia')}): mín {brl(values['min'])} | "
                                       f"p25 {brl(values['p25'])} | mediana {brl(values['mediana'])}")
             linhas.append(self._linha_limites(self.limits(p)))
-        self.tg.send("\n".join(linhas))
+        if integrar:
+            from .painel import resumo
+            linhas.extend(resumo(self.db.conn))
+        return "\n".join(linhas)
+
+    def enviar_resumo(self) -> bool:
+        return self.tg.send(self.montar_resumo()) is not False
 
     # ---------- loop ----------
     def loop(self) -> None:
@@ -372,14 +387,21 @@ class Garimpo:
         def data(ts):
             return time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(ts)) if ts is not None else "nunca"
 
-        rows = self.db.saude()
-        if not rows:
-            print("Sem coletas registradas. Execute once ou run.")
-        for row in rows:
+        from .radar_auto import saude_radar
+        linhas = [(n, "Radar | " + texto) for n, texto in saude_radar(self.db.conn)]
+        for row in self.db.saude():
             motivo = f" ({row['motivo']})" if row["motivo"] else ""
-            print(f"{row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
-                  f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
-                  f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
+            texto = (f"Direto | {row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
+                     f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
+                     f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
+            linhas.append((row["consecutivas"], texto))
+        if not linhas:
+            print("Sem coletas registradas. Execute once ou run.")
+            return
+        recorrentes = sum(n >= 2 for n, _ in linhas)
+        print(quantidade(recorrentes, "falha recorrente", "falhas recorrentes") + " (2 ou mais seguidas)")
+        for n, texto in sorted(linhas, key=lambda x: -x[0]):
+            print(("⚠ " if n >= 2 else "") + texto)
 
     def print_stats(self, dias: int) -> None:
         for p in self.produtos:
@@ -446,7 +468,12 @@ def main(argv: list[str]) -> None:
     elif cmd == "stats":
         g.print_stats(int(argv[2]) if len(argv) > 2 else 30)
     elif cmd == "resumo":
-        g.enviar_resumo()
+        if argv[2:] == ["--simular"]:
+            print(g.montar_resumo())
+        elif argv[2:]:
+            raise SystemExit("Uso: resumo [--simular]")
+        else:
+            g.enviar_resumo()
     elif cmd == "testar":
         loja = get_store(argv[2]) if len(argv) >= 4 else None
         if loja is None:

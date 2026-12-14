@@ -216,7 +216,7 @@ python -m garimpo radar listar
 python -m garimpo radar historico
 ```
 
-`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. A consulta manual não envia mensagens. `once` roda apenas o monitor direto. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A tabela de eventos não tem limpeza automática nesta versão.
+`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. A consulta manual não envia mensagens. `once` roda apenas o monitor direto. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A limpeza é feita pelo radar automático quando ativo.
 
 O identificador é fonte + loja + ID de publicação, independente do termo usado. O agrupamento por modelo é apenas visual. A primeira leitura é `nova`; uma `repetida` só atualiza os dados e o contador. Alterações de preço anunciado em centavos (`queda`/`alta`) e mudanças de `cupom` geram um evento, combinados se simultâneos. Não há desconto calculado nem confirmação de preço na loja. Só o radar automático pode preencher `notificado_em`.
 
@@ -344,3 +344,18 @@ O monitor e o radar automático aplicam os mesmos filtros ao título, além de `
 - No Hardware Barato, o caminho automático de RAM exige frequência e o de CPU depende da existência da página. `vazio` não confirma falta de estoque. Links novos do Mercado Livre descartam rastreamento e mantêm filtros do anúncio e vendedor informados.
 
 Teste sem Telegram nem banco de produção: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p332.sh`.
+
+### Resumo, agrupamento e manutenção
+
+- `python -m garimpo resumo --simular` monta o texto localmente, sem enviar. `resumo` sem argumento continua enviando ao chat principal. O horário usa `geral.resumo_diario`. Um envio recusado não marca o resumo como entregue; a próxima rodada pode tentar de novo.
+- Com radar ativo no mesmo chat, o resumo mostra primeiro o monitor direto e depois preços anunciados, não confirmados. Com chats diferentes, o radar fica fora do resumo principal por padrão. `radar.incluir_no_resumo` força a inclusão (`true`) ou exclusão (`false`). Mensagens grandes podem ser divididas pelo Telegram.
+- O resumo do radar considera a última observação elegível de cada publicação vista hoje pelo automático, dentro dos limites da coleta, inclusive na primeira rodada silenciosa. Descarta encerradas e publicações fora da janela. Mostra até cinco grupos em ordem de preço e três anúncios por grupo. Não representa confirmação de estoque nem histórico de mínimas diretas.
+- Alertas da mesma rodada e destaques do dia agrupam lojas diferentes quando há identificação forte: GPU + VRAM + código de peça reconhecido ou CPU + código de caixa Intel/AMD reconhecido. Cada anúncio mantém link, evento e histórico independentes. Preços ou títulos parecidos sozinhos não bastam. RAM e CPU sem código compatível ficam separadas.
+- `python -m garimpo saude` combina monitor e radar. Consultas com pelo menos duas falhas seguidas vêm destacadas. `radar saude` continua exclusivo do radar. Resposta vazia não é falha.
+- `radar.historico_dias` (padrão 90) controla a limpeza após a primeira rodada automática do dia e após reiniciar. Eventos antigos, ofertas inativas e diagnósticos antigos são removidos. Ofertas ainda observadas e eventos com entrega pendente válida são preservados. Pendências de ofertas encerradas ou sem observação além da retenção expiram. Uma publicação removida e depois reencontrada pode voltar como nova. O monitor direto continua usando `geral.historico_dias`.
+
+Teste isolado com dados reais, envio simulado e banco descartável:
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p333.sh
+```

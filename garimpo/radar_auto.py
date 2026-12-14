@@ -11,13 +11,17 @@ from pathlib import Path
 
 import requests
 
-from . import descoberta, regras_radar as regras
+from . import descoberta, painel, regras_radar as regras
 from .radar import _hora, SCHEMA, _abrir, _registrar
 from .telegram import Telegram, brl, quantidade
 
 log = logging.getLogger("garimpo.radar")
 
 AUTO = """
+CREATE TABLE IF NOT EXISTS radar_destaques (
+    fonte TEXT, loja TEXT, codigo TEXT, ts INTEGER, centavos INTEGER, cupom TEXT,
+    PRIMARY KEY (fonte, loja, codigo)
+);
 CREATE TABLE IF NOT EXISTS radar_saude (
     consulta TEXT PRIMARY KEY, tentativa INTEGER NOT NULL, sucesso INTEGER,
     estado TEXT NOT NULL, quantidade INTEGER, falhas INTEGER NOT NULL
@@ -51,21 +55,30 @@ def rotulo(fonte, loja, termo, gpu, vram):
     return f"{origem} | {nome}"
 
 
+def saude_radar(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='radar_saude'").fetchone():
+        return []
+    resultado = []
+    for chave, ts, sucesso, estado, n, falhas in db.execute(
+            "SELECT * FROM radar_saude ORDER BY falhas DESC, tentativa DESC, consulta"):
+        nome = rotulo(*json.loads(chave))
+        total = quantidade(n, "oferta") if n is not None else "—"
+        linha = (f"{nome} | {estado} | {total} | falhas={falhas} | "
+                 f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
+        resultado.append((falhas, linha))
+    return resultado
+
+
 def mostrar_saude(path):
     arquivo = Path(path).resolve()
-    if not arquivo.is_file():
+    linhas = []
+    if arquivo.is_file():
+        with closing(sqlite3.connect(arquivo.as_uri() + "?mode=ro", uri=True)) as db:
+            linhas = saude_radar(db)
+    if not linhas:
         print("Radar automático sem consultas.")
-        return
-    with closing(sqlite3.connect(arquivo.as_uri() + "?mode=ro", uri=True)) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='radar_saude'").fetchone():
-            print("Radar automático sem consultas.")
-            return
-        for chave, ts, sucesso, estado, n, falhas in db.execute(
-                "SELECT * FROM radar_saude ORDER BY tentativa DESC, consulta"):
-            fonte, loja, termo, gpu, vram = json.loads(chave)
-            total = quantidade(n, "oferta") if n is not None else "—"
-            print(f"{rotulo(fonte, loja, termo, gpu, vram)} | {estado} | {total} | falhas={falhas} | "
-                  f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
+    for _, linha in linhas:
+        print(linha)
 
 
 def mensagem(row, nivel="livre"):
@@ -91,9 +104,13 @@ class Radar:
         if not isinstance(cfg, dict):
             raise SystemExit("radar: esperado um mapa de configuração")
         for campo in ("ativo", "alertar_novas", "alertar_altas", "alertar_quedas",
-                      "alertar_cupons", "avisar_primeira_rodada"):
+                      "alertar_cupons", "avisar_primeira_rodada", "incluir_no_resumo"):
             if campo in cfg and not isinstance(cfg[campo], bool):
                 raise SystemExit(f"radar.{campo}: use true ou false sem aspas")
+        self.dias = cfg.get("historico_dias", 90)
+        if type(self.dias) is not int or not 1 <= self.dias <= 36500:
+            raise SystemExit("radar.historico_dias: use um inteiro de 1 a 36500")
+        self.ultima_limpeza = None
         minutos = cfg.get("intervalo_minutos", 15)
         percentual = cfg.get("queda_minima_percentual", 3)
         if type(minutos) is not int or not 1 <= minutos <= 1440:
@@ -172,9 +189,30 @@ class Radar:
                 log.info("Radar %s: %s", rotulo(*chave_consulta), quantidade(len(itens), "candidato"))
                 lotes[chave] = ([(item, correspondencias[item]) for item in itens], fim)
             self.processar(db, lotes, tg)
+            hoje = time.strftime("%Y-%m-%d")
+            if not simular and self.ultima_limpeza != hoje:
+                self.limpar(db)
+                self.ultima_limpeza = hoje
+
+    def limpar(self, db):
+        agora = int(time.time())
+        corte = agora - self.dias * 86400
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""DELETE FROM radar_pendentes WHERE reserva<=? AND evento IN (
+                          SELECT e.id FROM radar_eventos e JOIN radar_ofertas o USING(fonte, loja, codigo)
+                          WHERE o.ultima<? OR o.encerrada IS NOT NULL)""", (agora, corte))
+            db.execute("""DELETE FROM radar_eventos WHERE ts<? AND id NOT IN
+                          (SELECT evento FROM radar_pendentes)""", (corte,))
+            db.execute("""DELETE FROM radar_ofertas WHERE ultima<? AND COALESCE(encerrada,0)<?
+                          AND NOT EXISTS (SELECT 1 FROM radar_eventos e WHERE e.fonte=radar_ofertas.fonte
+                          AND e.loja=radar_ofertas.loja AND e.codigo=radar_ofertas.codigo)""", (corte, corte))
+            db.execute("DELETE FROM radar_destaques WHERE ts<?", (agora - 86400,))
+            db.execute("DELETE FROM radar_saude WHERE tentativa<?", (corte,))
+            db.execute("DELETE FROM radar_inicializado WHERE consulta NOT IN (SELECT consulta FROM radar_saude)")
 
     def processar(self, db, lotes, tg):
-        eventos, enviados, atuais, correspondencias = {}, {}, {}, {}
+        eventos, atuais, correspondencias, regras_atuais = {}, {}, {}, {}
         encerradas = set()
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -185,10 +223,18 @@ class Radar:
                 for item, filtros in lote:
                     # Uma observação por publicação; a última leitura prevalece se o preço mudou.
                     atuais[item.fonte, item.loja, item.codigo] = item
+                    regras_atuais.setdefault(item, []).extend(filtros)
                     if avisar:
                         correspondencias.setdefault(item, []).extend(filtros)
             itens = list(atuais.values())
             _registrar(db, itens, encerradas, eventos)
+            for chave_item, item in atuais.items():
+                row = db.execute("SELECT ultima, centavos, cupom FROM radar_ofertas WHERE fonte=? AND loja=? AND codigo=?",
+                                 chave_item).fetchone()
+                if any(regras.faixa(r, row["centavos"]) for r in regras_atuais[item]):
+                    db.execute("INSERT OR REPLACE INTO radar_destaques VALUES (?,?,?,?,?,?)", (*chave_item, *row))
+                else:
+                    db.execute("DELETE FROM radar_destaques WHERE fonte=? AND loja=? AND codigo=?", chave_item)
             db.execute("""DELETE FROM radar_pendentes WHERE evento IN (
                           SELECT e.id FROM radar_pendentes p JOIN radar_eventos e ON e.id=p.evento
                           WHERE EXISTS (SELECT 1 FROM radar_eventos n WHERE n.fonte=e.fonte
@@ -197,9 +243,27 @@ class Radar:
                 row = db.execute("SELECT * FROM radar_eventos WHERE id=?", (evento,)).fetchone()
                 if self.nivel(row, correspondencias.get(item, [])):
                     db.execute("INSERT INTO radar_pendentes(evento) VALUES (?)", (evento,))
+        reservados, duplicados, vistos = {}, {}, {}
         for item in itens:
-            if item in correspondencias:
-                self.entregar(db, item, tg, enviados, correspondencias[item])
+            if item not in correspondencias:
+                continue
+            reserva = self.reservar(db, item, correspondencias[item])
+            if not reserva:
+                continue
+            row, nivel = reserva
+            identidade = descoberta.assinatura(item)
+            chave = (identidade, row["centavos"], row["cupom"], row["tipo"], row["anterior"], row["cupom_anterior"])
+            outro = vistos.get(chave)
+            if identidade and outro and outro.fonte != item.fonte:
+                duplicados.setdefault(outro, []).append(row["id"])
+                continue
+            vistos[chave] = item
+            reservados[item] = reserva
+        for lote in painel.grupos(reservados):
+            for texto, bloco in painel.mensagens(lote, reservados, mensagem):
+                ids = [reservados[item][0]["id"] for item in bloco]
+                extras = [codigo for item in bloco for codigo in duplicados.get(item, [])]
+                self.entregar(db, tg, texto, ids, extras)
 
     def nivel(self, row, filtros):
         niveis = set()
@@ -213,7 +277,7 @@ class Radar:
                 niveis.add(nivel)
         return next((n for n in ("alvo", "teto", "livre") if n in niveis), None)
 
-    def entregar(self, db, item, tg, enviados, filtros):
+    def reservar(self, db, item, filtros):
         with db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT e.*, o.link FROM radar_eventos e
@@ -227,25 +291,23 @@ class Radar:
             nivel = self.nivel(row, filtros) if row else None
             if not nivel:
                 return
-            identidade = descoberta.assinatura(item)
-            chave = (identidade, row["centavos"], row["cupom"], row["tipo"], row["anterior"], row["cupom_anterior"])
-            if identidade and chave in enviados and enviados[chave] != item.fonte:
-                db.execute("DELETE FROM radar_pendentes WHERE evento=?", (row["id"],))
-                return
             db.execute("UPDATE radar_pendentes SET reserva=? WHERE evento=?", (int(time.time()) + 120, row['id']))
+        return row, nivel
+
+    def entregar(self, db, tg, texto, ids, extras):
         if tg is None:
-            enviados[chave] = item.fonte
-            print("[SIMULAÇÃO]", mensagem(row, nivel))
+            print("[SIMULAÇÃO]", texto)
             return
         try:
-            ok = tg.send(mensagem(row, nivel))
+            ok = tg.send(texto)
         except requests.RequestException as exc:
             log.warning("Falha no Telegram do radar (%s)", type(exc).__name__)
             ok = False
         with db:
+            todos = [(codigo,) for codigo in ids + extras]
             if ok:
-                enviados[chave] = item.fonte
-                db.execute("UPDATE radar_eventos SET notificado_em=? WHERE id=?", (int(time.time()), row['id']))
-                db.execute("DELETE FROM radar_pendentes WHERE evento=?", (row['id'],))
+                db.executemany("UPDATE radar_eventos SET notificado_em=? WHERE id=?",
+                               [(int(time.time()), codigo) for codigo in ids])
+                db.executemany("DELETE FROM radar_pendentes WHERE evento=?", todos)
             else:
-                db.execute("UPDATE radar_pendentes SET reserva=0 WHERE evento=?", (row['id'],))
+                db.executemany("UPDATE radar_pendentes SET reserva=0 WHERE evento=?", todos)
