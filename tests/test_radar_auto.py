@@ -39,6 +39,8 @@ class RadarAutoTest(unittest.TestCase):
     @patch("requests.Session.post")
     @patch("garimpo.descoberta.magalu")
     def test_silencio_reinicio_e_queda(self, zoom, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True}
         g = self.app()
         self.assertIsNotNone(getattr(g, "radar", None))
         zoom.return_value = [self.item]
@@ -65,6 +67,8 @@ class RadarAutoTest(unittest.TestCase):
     @patch("garimpo.descoberta.promobit")
     @patch("garimpo.descoberta.magalu")
     def test_fonte_falha_tem_primeira_silenciosa_propria(self, zoom, promo, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True}
         self.configurar(buscas=[dict(self.regra, loja="todas", gpu="RTX 5060 Ti", vram_gb=16)])
         os.environ["TELEGRAM_RADAR_CHAT_ID"] = "promocoes"
         g = self.app()
@@ -91,6 +95,8 @@ class RadarAutoTest(unittest.TestCase):
     @patch("requests.Session.post")
     @patch("garimpo.descoberta.magalu")
     def test_falha_sem_recibo_nem_token_no_log(self, zoom, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True}
         self.configurar(avisar_primeira_rodada=True)
         g = self.app()
         zoom.return_value = [self.item]
@@ -107,6 +113,8 @@ class RadarAutoTest(unittest.TestCase):
     @patch("requests.Session.post")
     @patch("garimpo.descoberta.magalu")
     def test_simular_isolado(self, zoom, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True}
         zoom.return_value = [self.item]
         with patch("builtins.print") as saida:
             main(["garimpo", "radar", "simular"])
@@ -139,10 +147,12 @@ class RadarAutoTest(unittest.TestCase):
     @patch("requests.Session.post")
     @patch("garimpo.descoberta.magalu")
     def test_descarta_pendencia_superada(self, zoom, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True}
         self.configurar(avisar_primeira_rodada=True)
         g = self.app()
         zoom.return_value = [self.item]
-        post.return_value.ok = False
+        post.return_value.status_code = 503
         g.radar.rodada()
         zoom.return_value = [replace(self.item, preco=110)]
         g.radar.rodada()

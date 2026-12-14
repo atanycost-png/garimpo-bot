@@ -7,7 +7,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🔎 Busca os produtos por termo ou por código. Filtros por regex descartam o que não interessa (outros modelos, kits, acessórios), e itens esgotados ficam de fora.
 - 💳 Guarda o preço **à vista (PIX)** e o **parcelado sem juros**, e considera as ofertas relâmpago.
 - 🎯 Calcula **alvo** e **teto** sozinho a partir do histórico: p25 e mediana dos menores preços de cada dia.
-- 🔔 Alerta sem spam: o mesmo item só gera um novo alerta se o preço cair mais 1%, se voltar ao estoque ou se cair de novo depois de ter subido acima do teto.
+- 🔔 Alerta sem spam: o mesmo item pode voltar a alertar ao atingir outra modalidade ou faixa, cair pelo menos 1% na mesma referência, voltar ao estoque ou retornar de fora dos limites.
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 
@@ -262,7 +262,7 @@ O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) usa
   vram_gb: 16
 ```
 
-São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Para GPUs com modelo e memória identificados, até dois links `meli.la` por página são avaliados sem redirecionamento automático. Só se aceita a vitrine `/social/hardwarebarato` do Mercado Livre com GPU e VRAM compatíveis no título e um único destino de produto no botão “Ir para produto”. Outros encurtadores são ignorados. O preço pode depender de cupom. A saúde registra a consulta à tabela, não a resolução de cada link. A identidade usa domínio e caminho, não parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.
+São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Para GPUs com modelo e memória identificados, até dois links `meli.la` por página são avaliados sem redirecionamento automático. Só se aceita a vitrine `/social/hardwarebarato` do Mercado Livre com GPU e VRAM compatíveis no título e um único destino de produto no botão “Ir para produto”. Outros encurtadores são ignorados. O preço pode depender de cupom. A saúde registra a consulta à tabela, não a resolução de cada link. A identidade usa domínio e caminho; no Mercado Livre também preserva a seleção comercial (anúncio, vendedor e variação), sem parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.
 
 ### Expansão do radar
 
@@ -359,3 +359,21 @@ Teste isolado com dados reais, envio simulado e banco descartável:
 ```sh
 docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p333.sh
 ```
+
+### Homologação P3.4 e atualização
+
+Na raiz do **clone de testes** (`~/apps/garimpo-teste`), use Bash no host Linux com Python 3, Docker e espaço para cópias temporárias:
+
+```bash
+set -o pipefail
+sh scripts/teste-p34.sh 2>&1 | tee teste-p34.txt
+```
+
+O script espera o contêiner antigo `garimpo` com montagens `/app/data` e `/app/config.yaml` e banco `garimpo.db`. Não adivinha outros caminhos. Usa `docker inspect` apenas para localizar essas montagens e a API de backup do SQLite com origem em modo de leitura. A pasta temporária privada é descartada ao sair: **não é um backup permanente**. O `.env` não é copiado. Não rode com `sudo` para contornar falhas de identificação ou permissão.
+
+A suíte e a validação da cópia rodam sem rede, com a imagem `garimpo-teste:p34`. Contadores de alertas podem aumentar na separação por modalidade. Só o último ensaio usa lojas reais (KaBuM e Hardware Barato), com dados descartáveis e Telegram simulado. Confira a saúde mesmo em caso de saída zero. `sh scripts/teste-p34.sh --fixture` usa dados sintéticos, sem consultar o contêiner antigo ou lojas.
+
+- O Compose agora deixa o nome do contêiner a cargo do projeto. Prefira `docker compose logs garimpo` e `docker compose ps` no diretório correto. Não compartilhe diretório de dados nem rode dois emissores sobre o mesmo banco. Revise automações que dependam do nome fixo antes de atualizar.
+- Cada modalidade que atingiu o limite tem sua referência. O monitor só confirma o envio após HTTP 200 e `ok: true`; se falhar, reavalia a oferta na próxima coleta. As chaves antigas são convertidas na primeira rodada com ofertas a partir do histórico disponível. Sem observação correspondente, a referência antiga fica arquivada e pode haver um novo aviso. O resumo agendado retoma blocos pendentes no mesmo dia e destino. Interrupção entre entrega e gravação do recibo ainda pode repetir mensagens.
+- No radar, as páginas Promobit são reutilizadas por loja somente na rodada automática, incluindo falhas. Reservas são feitas por bloco antes do envio. A identidade antiga do Mercado Livre migra pelo último link conhecido quando o caminho reaparece; ofertas já sobrescritas não são reconstruídas.
+- Antes de produção, valide a cópia, o envio autorizado em chat de teste e um ciclo diário isolado. Registre a imagem e a configuração anteriores, faça backup privado verificável do banco e dos arquivos locais e mantenha o projeto Compose original. Comece com radar desativado. Se houver regressão, pare a nova instância, preserve o estado recente e recupere a versão anterior com a configuração correspondente; se necessário restaure o backup validado, conciliando gravações posteriores. Nunca use `down -v` para atualizar.

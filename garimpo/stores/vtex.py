@@ -82,7 +82,7 @@ def parse_products(products: list, store: str) -> list[Offer]:
 def _total(resources: str | None) -> int | None:
     # "0-49/123" -> 123
     try:
-        return int(resources.split("/")[1])
+        return int(resources.split("/")[1]) if resources else None
     except (AttributeError, IndexError, ValueError):
         return None
 

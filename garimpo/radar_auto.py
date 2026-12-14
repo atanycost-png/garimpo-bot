@@ -173,11 +173,12 @@ class Radar:
             if simular:
                 tg = None
             lotes = {}
+            paginas = {}
             for chave_consulta, (termo, filtro, grupo) in regras.consultas(self.buscas).items():
                 fonte, loja = chave_consulta[:2]
                 chave = json.dumps(chave_consulta)
                 try:
-                    itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro)
+                    itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro, paginas=paginas)
                 except (ValueError, requests.RequestException) as exc:
                     status = getattr(getattr(exc, "response", None), "status_code", None)
                     registrar_saude(db, chave, erro=f"HTTP {status}" if status else type(exc).__name__)
@@ -247,7 +248,7 @@ class Radar:
         for item in itens:
             if item not in correspondencias:
                 continue
-            reserva = self.reservar(db, item, correspondencias[item])
+            reserva = self.pendente(db, item, correspondencias[item])
             if not reserva:
                 continue
             row, nivel = reserva
@@ -277,27 +278,39 @@ class Radar:
                 niveis.add(nivel)
         return next((n for n in ("alvo", "teto", "livre") if n in niveis), None)
 
-    def reservar(self, db, item, filtros):
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT e.*, o.link FROM radar_eventos e
-                              JOIN radar_ofertas o USING(fonte, loja, codigo)
-                              JOIN radar_pendentes p ON p.evento=e.id
-                              WHERE e.fonte=? AND e.loja=? AND e.codigo=? AND o.encerrada IS NULL
-                              AND e.notificado_em IS NULL AND p.reserva<=?
-                              AND e.id=(SELECT MAX(id) FROM radar_eventos WHERE fonte=e.fonte
-                                        AND loja=e.loja AND codigo=e.codigo)""",
-                             (item.fonte, item.loja, item.codigo, time.time())).fetchone()
-            nivel = self.nivel(row, filtros) if row else None
-            if not nivel:
-                return
-            db.execute("UPDATE radar_pendentes SET reserva=? WHERE evento=?", (int(time.time()) + 120, row['id']))
+    def pendente(self, db, item, filtros):
+        row = db.execute("""SELECT e.*, o.link FROM radar_eventos e
+                          JOIN radar_ofertas o USING(fonte, loja, codigo)
+                          JOIN radar_pendentes p ON p.evento=e.id
+                          WHERE e.fonte=? AND e.loja=? AND e.codigo=? AND o.encerrada IS NULL
+                          AND e.notificado_em IS NULL AND p.reserva<=?
+                          AND e.id=(SELECT MAX(id) FROM radar_eventos WHERE fonte=e.fonte
+                                    AND loja=e.loja AND codigo=e.codigo)""",
+                         (item.fonte, item.loja, item.codigo, time.time())).fetchone()
+        nivel = self.nivel(row, filtros) if row else None
+        if not nivel:
+            return
         return row, nivel
 
     def entregar(self, db, tg, texto, ids, extras):
         if tg is None:
             print("[SIMULAÇÃO]", texto)
             return
+        # Reserva atômica somente quando o bloco estiver pronto. Um concorrente
+        # pode ter entregue ou invalidado parte do lote durante a coleta.
+        agora = time.time()
+        prazo = int(agora) + 120
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for codigo in ids + extras:
+                alterado = db.execute("""UPDATE radar_pendentes SET reserva=? WHERE evento=? AND reserva<=?
+                    AND EXISTS (SELECT 1 FROM radar_eventos e JOIN radar_ofertas o USING(fonte,loja,codigo)
+                        WHERE e.id=evento AND e.notificado_em IS NULL AND o.encerrada IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM radar_eventos n WHERE n.fonte=e.fonte
+                            AND n.loja=e.loja AND n.codigo=e.codigo AND n.id>e.id))""", (prazo, codigo, agora))
+                if not alterado.rowcount:
+                    db.rollback()
+                    return
         try:
             ok = tg.send(texto)
         except requests.RequestException as exc:
@@ -306,10 +319,10 @@ class Radar:
         if not ok:
             log.warning("Radar: entrega não confirmada; mantendo pendência")
         with db:
-            todos = [(codigo,) for codigo in ids + extras]
+            todos = [(codigo, prazo) for codigo in ids + extras]
             if ok:
                 db.executemany("UPDATE radar_eventos SET notificado_em=? WHERE id=?",
                                [(int(time.time()), codigo) for codigo in ids])
-                db.executemany("DELETE FROM radar_pendentes WHERE evento=?", todos)
+                db.executemany("DELETE FROM radar_pendentes WHERE evento=? AND reserva=?", todos)
             else:
-                db.executemany("UPDATE radar_pendentes SET reserva=0 WHERE evento=?", todos)
+                db.executemany("UPDATE radar_pendentes SET reserva=0 WHERE evento=? AND reserva=?", todos)

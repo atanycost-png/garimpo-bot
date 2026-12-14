@@ -34,3 +34,5 @@ jobs:
           saida=$(docker run --rm garimpo python -m garimpo once 2>&1)
           echo "$saida"
           echo "$saida" | grep -q "cp config.example.yaml config.yaml"
+      - name: Ensaiar restauração e inicialização sem rede
+        run: sh scripts/teste-p34.sh --fixture

@@ -98,11 +98,21 @@ def corresponde(termo, titulo):
     return False
 
 
-def promobit(loja: str, termo: str, headers: dict, *, encerradas=None) -> list[Candidato]:
+def promobit(loja: str, termo: str, headers: dict, *, encerradas=None, paginas=None) -> list[Candidato]:
     busca = _normalizar(termo)
     if not busca:
         raise ValueError("informe letras ou números na busca")
-    return _filtrar_promobit(loja, _pagina_promobit(loja, headers), busca, encerradas)
+    if paginas is None:
+        paginas = {}
+    if loja not in paginas:
+        try:
+            paginas[loja] = _pagina_promobit(loja, headers)
+        except (ValueError, requests.RequestException) as exc:
+            paginas[loja] = exc
+    pagina = paginas[loja]
+    if isinstance(pagina, Exception):
+        raise pagina.with_traceback(None)
+    return _filtrar_promobit(loja, pagina, busca, encerradas)
 
 
 def _pagina_promobit(loja, headers):
@@ -346,14 +356,14 @@ def fontes(destino):
     return consultas
 
 
-def consultar(fonte, loja, termo, headers, filtro):
+def consultar(fonte, loja, termo, headers, filtro, *, paginas=None):
     encerradas = set()
     if fonte == "Hardware Barato":
         lote = hardwarebarato(termo, headers)
     elif fonte == "Zoom":
         lote = magalu(termo, headers)
     else:
-        lote = promobit(loja, termo, headers, encerradas=encerradas)
+        lote = promobit(loja, termo, headers, encerradas=encerradas, paginas=paginas)
     if filtro.gpu:
         lote = [c for c in lote if gpu_matches(c.titulo, filtro.gpu, filtro.vram_gb)
                 and not _USADO.search(c.titulo)]

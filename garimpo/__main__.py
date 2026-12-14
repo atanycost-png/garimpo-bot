@@ -15,6 +15,7 @@ Uso:
 from __future__ import annotations
 
 import html
+import json
 import logging
 import os
 import random
@@ -306,7 +307,7 @@ class Garimpo:
         if recorde:
             linhas.append("📉 Menor preço já registrado pelo Garimpo!")
         linhas.append(self._linha_limites(lim))
-        linhas.append(o.url)
+        linhas.append(html.escape(o.url))
         return "\n".join(linhas)
 
     @staticmethod
@@ -334,8 +335,20 @@ class Garimpo:
         if self.db.get_meta("ultima_limpeza_direta") != hoje:
             self.limpar_historico()
             self.db.set_meta("ultima_limpeza_direta", hoje)
-        if self.enviar_resumo():
-            self.db.set_meta("ultimo_resumo", hoje)
+        # Congelar o texto para que uma nova coleta não mude os blocos pendentes.
+        chave = "resumo_pendente"
+        estado: dict = json.loads(self.db.get_meta(chave) or "{}")
+        destino = [hoje, self.tg.chat_id, os.getenv("TELEGRAM_RADAR_CHAT_ID"),
+                   self.radar.ativo, self.radar.cfg.get("incluir_no_resumo")]
+        if estado.get("destino") != destino:
+            estado = {"destino": destino, "partes": Telegram.partes(self.montar_resumo())}
+        while estado["partes"]:
+            if self.tg.send(estado["partes"][0]) is not True:
+                return
+            estado["partes"].pop(0)
+            self.db.set_meta(chave, json.dumps(estado))
+        self.db.set_meta("ultimo_resumo", hoje)
+        self.db.set_meta(chave, "{}")
 
     def limpar_historico(self):
         dias = int(self.geral.get("historico_dias", 365))

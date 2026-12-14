@@ -62,7 +62,7 @@ class Expansao(unittest.TestCase):
     @patch("garimpo.descoberta.consultar")
     def test_fontes_distintas(self, consulta, send):
         nome = "RTX 5060 Ti 16GB ZT-B50620Q-10M-NAC"
-        def lote(fonte, loja, *args):
+        def lote(fonte, loja, *args, **kwargs):
             if loja != "magalu":
                 return [], set()
             return [d.Candidato(loja, fonte, "1", nome, 5000, "https://example.org")], set()
@@ -77,7 +77,7 @@ class Expansao(unittest.TestCase):
     @patch("garimpo.telegram.Telegram.send", return_value=True)
     @patch("garimpo.descoberta.consultar")
     def test_cupom_distinto_nao_suprime(self, consulta, send):
-        def lote(fonte, loja, *args):
+        def lote(fonte, loja, *args, **kwargs):
             if loja != "magalu":
                 return [], set()
             return [d.Candidato(loja, fonte, "2", "RTX 5060 Ti 16GB ZT-B50620Q-10M-NAC",

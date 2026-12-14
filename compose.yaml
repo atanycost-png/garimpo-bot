@@ -1,7 +1,6 @@
 services:
   garimpo:
     build: .
-    container_name: garimpo
     restart: unless-stopped
     env_file: .env
     environment:
