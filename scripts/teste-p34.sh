@@ -39,7 +39,7 @@ PY
   *) echo 'Uso: sh scripts/teste-p34.sh'; exit 2;;
 esac
 docker build -q -t garimpo-teste:p34 .
-docker run --rm --network none --user "$(id -u):$(id -g)"   -v "$PWD/config.example.yaml:/app/config.example.yaml:ro" -v "$PWD/tests:/app/tests:ro" garimpo-teste:p34 python -m unittest discover -s tests -q
+docker run --rm --network none --user "$(id -u):$(id -g)"   -v "$PWD/config.example.yaml:/app/config.example.yaml:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/tests:/app/tests:ro" garimpo-teste:p34 python -m unittest discover -s tests -q
 docker run --rm -i --network none --user "$(id -u):$(id -g)"   -v "$work:/ensaio" garimpo-teste:p34 python - /ensaio < scripts/validar-p34.py
 if [ "${1:-}" != --fixture ]; then
   docker run --rm -i garimpo-teste:p34 sh -s < scripts/teste-p333.sh
