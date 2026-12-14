@@ -59,10 +59,19 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
         )
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
+    from .regras_radar import derivar
+    herdadas = []
     produtos = []
     for chave, campos in (cfg.get("produtos") or {}).items():
         try:
-            p = Product(key=chave, **(campos or {}))
+            dados = dict(campos or {})
+            radar = dados.pop("radar", {})
+            if dados.get("gpu"):
+                dados.setdefault("incluir", [])
+            p = Product(key=chave, **dados)
+            regra = derivar(p, radar, (cfg.get("geral") or {}).get("alertar_teto", True))
+            if regra:
+                herdadas.append(regra)
             for padrao in p.incluir + p.excluir:
                 re.compile(padrao)
         except TypeError as e:
@@ -75,6 +84,11 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
     geral = cfg.get("geral") or {}
     if "radar" in cfg:
         geral["radar"] = cfg["radar"]
+    if herdadas:
+        radar = geral.setdefault("radar", {})
+        if not isinstance(radar, dict) or not isinstance(radar.get("buscas", []), list):
+            sys.exit("config.yaml: confira radar.buscas")
+        radar.setdefault("buscas", []).extend(herdadas)
     return geral, produtos
 
 

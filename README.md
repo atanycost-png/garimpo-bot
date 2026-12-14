@@ -281,3 +281,34 @@ python -m garimpo radar saude
 Dentro de uma rodada, consultas idênticas rodam uma vez. Entre fontes, anúncios com mesma loja, GPU, memória, código de fabricante reconhecido, preço, cupom e mudança equivalente geram um só aviso após envio bem-sucedido. As publicações e eventos continuam separados no banco. Sem identidade forte não há supressão.
 
 Teste com banco descartável e Telegram bloqueado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p322.sh`.
+
+## P3.3 — um cadastro para o monitor e o radar
+
+```yaml
+radar:
+  ativo: true
+  intervalo_minutos: 15
+produtos:
+  gpu:
+    nome: RTX 5060 Ti 16GB
+    gpu: RTX 5060 Ti
+    vram_gb: 16
+    incluir: []
+    excluir: [notebook, kit]
+    buscas: {kabum: ["rtx 5060 ti"], amazon: ["rtx 5060 ti"]}
+    alvo_avista: 4500
+    teto_avista: 5000
+    radar:
+      ativo: true
+      fontes: [zoom, promobit, hardwarebarato]
+      herdar_limites: true
+```
+
+No `run`, habilite o radar global e o do produto. `once` permanece direto. `radar simular` usa banco temporário e simula novas publicações, mesmo com o interruptor global desligado. Usa o primeiro termo de busca direta (ou GPU/nome se não houver); `radar.termo` dentro do produto substitui essa escolha. Sem `fontes`, usa Zoom e Promobit. Hardware Barato automático requer GPU; use uma busca independente por caminho para outras categorias.
+
+- Com `herdar_limites: true`, usa somente referências **manuais** `alvo_avista` e `teto_avista` (`geral.alertar_teto: false` desativa o teto herdado). Sem referência habilitada a configuração é rejeitada. Não presume PIX, parcelas nem vendedor; não importa estatísticas automáticas. Produtos com restrição de vendedor não podem ativar a herança de cadastro.
+- Para limites próprios, omita `herdar_limites` e use `alvo` e/ou `teto` no radar do produto ou em `radar.buscas`. Valores em reais, inclusivos. Só alvo equivale a limitar pelo alvo. Sem limites próprios ou herança não há filtro por preço.
+- `incluir` exige todas as expressões regulares; `excluir` rejeita qualquer correspondência. Filtros adicionais do radar somam-se aos do produto. Preços acima do máximo ficam no histórico do radar, sem alerta. Entrar no teto ou alvo por uma queda pode avisar mesmo abaixo da queda percentual mínima, respeitando `alertar_quedas` e a primeira rodada silenciosa.
+- Remova a busca independente antiga se ela duplicar o produto. As regras são alternativas: uma regra sem teto pode permitir um aviso que outra bloquearia. Consultas iguais compartilham a coleta. A mesma publicação é registrada uma vez por rodada.
+
+Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p33.sh`.

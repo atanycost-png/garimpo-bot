@@ -3,6 +3,7 @@ import html
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from . import descoberta
+from . import descoberta, regras_radar as regras
 from .models import Product
 from .radar import _hora, SCHEMA, _abrir, _registrar
 from .telegram import Telegram, brl
@@ -60,7 +61,7 @@ def mostrar_saude(path):
                   f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
 
 
-def mensagem(row):
+def mensagem(row, nivel="livre"):
     def seguro(valor):
         return html.escape(valor[:220])
 
@@ -70,6 +71,8 @@ def mensagem(row):
     if row["anterior"] is not None and row["anterior"] != row["centavos"]:
         preco = f"{brl(row['anterior'] / 100)} → {preco}"
     texto.append(f"Preço anunciado: {preco}")
+    if nivel != "livre":
+        texto.append(f"Dentro do {nivel} de referência do radar")
     if row["cupom"]:
         texto.append(f"Cupom anunciado: <code>{seguro(row['cupom'])}</code>")
     texto.append("⚠️ Preço, vendedor e estoque não confirmados na loja.")
@@ -102,15 +105,17 @@ class Radar:
                     or not descoberta._normalizar(regra["termo"])
                     or regra.get("loja", "todas") not in ("todas", "hardwarebarato", *descoberta.PROMOBIT)
                     or not isinstance(regra.get("hardwarebarato", False), bool)
-                    or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato"}):
+                    or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato",
+                                     "incluir", "excluir", "fontes", "alvo", "teto"}):
                 raise SystemExit("radar.buscas: confira termo, loja, gpu e vram_gb")
             try:
+                regras.validar(regra)
                 if regra.get("hardwarebarato"):
                     if regra.get("loja", "todas") != "todas":
                         raise ValueError("hardwarebarato automático requer loja: todas")
                     descoberta.modelo_hb(regra.get("gpu"), regra.get("vram_gb"))
                 Product("radar", regra["termo"], [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"))
-            except (ValueError, TypeError, AttributeError) as exc:
+            except (ValueError, TypeError, AttributeError, re.error) as exc:
                 raise SystemExit(f"radar.buscas: {exc}") from exc
 
     def loop(self):
@@ -144,50 +149,65 @@ class Radar:
                           os.getenv("TELEGRAM_RADAR_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID"))
             if simular:
                 tg = None
-            feitas = set()
-            enviados = {}
-            for regra in self.buscas:
-                termo = regra["termo"].strip()
-                filtro = Product("radar", termo, [], gpu=regra.get("gpu"), vram_gb=regra.get("vram_gb"))
-                consultas = [(f, l, termo) for f, l in descoberta.fontes(regra.get("loja", "todas"))]
-                if regra.get("hardwarebarato"):
-                    consultas.append(("Hardware Barato", "hardwarebarato",
-                                      descoberta.modelo_hb(filtro.gpu, filtro.vram_gb)))
-                for fonte, loja, termo in consultas:
-                    chave = json.dumps([fonte, loja, termo.casefold(), filtro.gpu, filtro.vram_gb])
-                    if chave in feitas:
-                        continue
-                    feitas.add(chave)
-                    try:
-                        itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro)
-                    except (ValueError, requests.RequestException) as exc:
-                        status = getattr(getattr(exc, "response", None), "status_code", None)
-                        registrar_saude(db, chave, erro=f"HTTP {status}" if status else type(exc).__name__)
-                        log.warning("Radar %s/%s: consulta falhou (%s)", fonte, loja, type(exc).__name__)
-                        continue
-                    registrar_saude(db, chave, len(itens))
-                    log.info("Radar %s/%s: %d candidatos para %s", fonte, loja, len(itens), termo)
-                    self.processar(db, chave, itens, fim, tg, enviados)
+            lotes = {}
+            for chave_consulta, (termo, filtro, grupo) in regras.consultas(self.buscas).items():
+                fonte, loja = chave_consulta[:2]
+                chave = json.dumps(chave_consulta)
+                try:
+                    itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro)
+                except (ValueError, requests.RequestException) as exc:
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    registrar_saude(db, chave, erro=f"HTTP {status}" if status else type(exc).__name__)
+                    log.warning("Radar %s/%s: consulta falhou (%s)", fonte, loja, type(exc).__name__)
+                    continue
+                correspondencias = {item: [r for r in grupo if regras.aceita(r, item.titulo)] for item in itens}
+                itens = [item for item, filtros in correspondencias.items() if filtros]
+                registrar_saude(db, chave, len(itens))
+                log.info("Radar %s/%s: %d candidatos para %s", fonte, loja, len(itens), termo)
+                lotes[chave] = ([(item, correspondencias[item]) for item in itens], fim)
+            self.processar(db, lotes, tg)
 
-    def processar(self, db, chave, itens, encerradas, tg, enviados):
-        eventos = {}
+    def processar(self, db, lotes, tg):
+        eventos, enviados, atuais, correspondencias = {}, {}, {}, {}
+        encerradas = set()
         with db:
             db.execute("BEGIN IMMEDIATE")
-            primeira = db.execute("INSERT OR IGNORE INTO radar_inicializado VALUES (?)", (chave,)).rowcount
+            for chave, (lote, fim) in lotes.items():
+                primeira = db.execute("INSERT OR IGNORE INTO radar_inicializado VALUES (?)", (chave,)).rowcount
+                avisar = not primeira or self.cfg.get("avisar_primeira_rodada", False)
+                encerradas.update(fim)
+                for item, filtros in lote:
+                    # Uma observação por publicação; a última leitura prevalece se o preço mudou.
+                    atuais[item.fonte, item.loja, item.codigo] = item
+                    if avisar:
+                        correspondencias.setdefault(item, []).extend(filtros)
+            itens = list(atuais.values())
             _registrar(db, itens, encerradas, eventos)
             db.execute("""DELETE FROM radar_pendentes WHERE evento IN (
                           SELECT e.id FROM radar_pendentes p JOIN radar_eventos e ON e.id=p.evento
                           WHERE EXISTS (SELECT 1 FROM radar_eventos n WHERE n.fonte=e.fonte
                                         AND n.loja=e.loja AND n.codigo=e.codigo AND n.id>e.id))""")
-            if not primeira or self.cfg.get("avisar_primeira_rodada", False):
-                for evento in eventos.values():
-                    row = db.execute("SELECT * FROM radar_eventos WHERE id=?", (evento,)).fetchone()
-                    if self.elegivel(row):
-                        db.execute("INSERT INTO radar_pendentes(evento) VALUES (?)", (evento,))
+            for item, evento in eventos.items():
+                row = db.execute("SELECT * FROM radar_eventos WHERE id=?", (evento,)).fetchone()
+                if self.nivel(row, correspondencias.get(item, [])):
+                    db.execute("INSERT INTO radar_pendentes(evento) VALUES (?)", (evento,))
         for item in itens:
-            self.entregar(db, item, tg, enviados)
+            if item in correspondencias:
+                self.entregar(db, item, tg, enviados, correspondencias[item])
 
-    def entregar(self, db, item, tg, enviados):
+    def nivel(self, row, filtros):
+        niveis = set()
+        for regra in filtros:
+            nivel = regras.faixa(regra, row["centavos"])
+            if nivel is None:
+                continue
+            cruzou = ("queda" in row["tipo"] and self.cfg.get("alertar_quedas", True)
+                      and nivel != regras.faixa(regra, row["anterior"]))
+            if cruzou or self.elegivel(row):
+                niveis.add(nivel)
+        return next((n for n in ("alvo", "teto", "livre") if n in niveis), None)
+
+    def entregar(self, db, item, tg, enviados, filtros):
         with db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT e.*, o.link FROM radar_eventos e
@@ -198,7 +218,8 @@ class Radar:
                               AND e.id=(SELECT MAX(id) FROM radar_eventos WHERE fonte=e.fonte
                                         AND loja=e.loja AND codigo=e.codigo)""",
                              (item.fonte, item.loja, item.codigo, time.time())).fetchone()
-            if not row or not self.elegivel(row):
+            nivel = self.nivel(row, filtros) if row else None
+            if not nivel:
                 return
             identidade = descoberta.assinatura(item)
             chave = (identidade, row["centavos"], row["cupom"], row["tipo"], row["anterior"], row["cupom_anterior"])
@@ -208,10 +229,10 @@ class Radar:
             db.execute("UPDATE radar_pendentes SET reserva=? WHERE evento=?", (int(time.time()) + 120, row['id']))
         if tg is None:
             enviados[chave] = item.fonte
-            print("[SIMULAÇÃO]", mensagem(row))
+            print("[SIMULAÇÃO]", mensagem(row, nivel))
             return
         try:
-            ok = tg.send(mensagem(row))
+            ok = tg.send(mensagem(row, nivel))
         except requests.RequestException as exc:
             log.warning("Falha no Telegram do radar (%s)", type(exc).__name__)
             ok = False

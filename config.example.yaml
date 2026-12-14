@@ -80,6 +80,12 @@ produtos:
   #   gpu: RTX 5060 Ti
   #   vram_gb: 16
   #   incluir: []
+  #   alvo_avista: 4500
+  #   teto_avista: 5000
+  #   radar:   # habilite também radar.ativo na raiz e remova buscas redundantes
+  #     ativo: true
+  #     fontes: [zoom, promobit, hardwarebarato]
+  #     herdar_limites: true
   #   buscas: {amazon: ["rtx 5060 ti"], kabum: ["rtx 5060 ti"]}
 
   # cooler-url:
