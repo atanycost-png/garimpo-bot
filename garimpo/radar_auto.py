@@ -66,7 +66,7 @@ class Radar:
         for regra in self.buscas:
             if (not isinstance(regra, dict) or not isinstance(regra.get("termo"), str)
                     or not descoberta._normalizar(regra["termo"])
-                    or regra.get("loja", "todas") not in ("todas", *descoberta.PROMOBIT)
+                    or regra.get("loja", "todas") not in ("todas", "hardwarebarato", *descoberta.PROMOBIT)
                     or set(regra) - {"termo", "loja", "gpu", "vram_gb"}):
                 raise SystemExit("radar.buscas: confira termo, loja, gpu e vram_gb")
             try:

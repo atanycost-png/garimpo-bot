@@ -1,5 +1,7 @@
 """Descoberta manual em agregadores. Não produz Offer nem alimenta o monitor."""
 import argparse
+import hashlib
+from urllib.parse import urlsplit
 import json
 import math
 import re
@@ -81,14 +83,40 @@ def _normalizar(texto):
     return "".join(c for c in base if c.isalnum())
 
 
+def corresponde(termo, titulo):
+    """Aceita palavras unidas (RTX5060Ti), mas não prefixos (mousepad)."""
+    alvo = _normalizar(termo)
+    palavras = re.findall(r"[^\W_]+", titulo.casefold())
+    for i in range(len(palavras)):
+        trecho = ""
+        for palavra in palavras[i:]:
+            trecho += _normalizar(palavra)
+            if trecho == alvo:
+                return True
+            if not alvo.startswith(trecho):
+                break
+    return False
+
+
 def promobit(loja: str, termo: str, headers: dict, *, encerradas=None) -> list[Candidato]:
-    slug, dominio = PROMOBIT[loja]
     busca = _normalizar(termo)
     if not busca:
         raise ValueError("informe letras ou números na busca")
+    return _filtrar_promobit(loja, _pagina_promobit(loja, headers), busca, encerradas)
+
+
+def _pagina_promobit(loja, headers):
+    slug, dominio = PROMOBIT[loja]
     resp = requests.get(f"https://www.promobit.com.br/promocoes/loja/{slug}/",
                         headers=headers, timeout=30)
     hits = _resultados(resp, ("pageProps", "serverOffers", "offers"))
+    if hits and not any(isinstance(h, dict) and h.get("storeDomain") == dominio for h in hits):
+        raise ValueError("domínio da loja não encontrado na página")
+    return hits
+
+
+def _filtrar_promobit(loja, hits, busca, encerradas):
+    dominio = PROMOBIT[loja][1]
     agora = datetime.now(timezone.utc)
     candidatos = {}
     for item in hits:
@@ -115,7 +143,7 @@ def promobit(loja: str, termo: str, headers: dict, *, encerradas=None) -> list[C
         codigo = str(item.get("offerId", ""))
         caminho = item.get("offerSlug")
         titulo = item.get("offerTitle")
-        if not isinstance(titulo, str) or busca not in _normalizar(titulo):
+        if not isinstance(titulo, str) or not titulo.strip() or (busca and not corresponde(busca, titulo)):
             continue
         if not re.fullmatch(r"[0-9]+", codigo) or not isinstance(caminho, str) or not re.fullmatch(r"[a-z0-9-]+", caminho):
             continue
@@ -151,7 +179,58 @@ def agrupar(itens: list[Candidato]) -> list[list[Candidato]]:
     return list(grupos.values())
 
 
+# Domínios de destino explícitos; não seguimos encurtadores de afiliados.
+DESTINOS = {
+    "pichau": ("pichau", "www.pichau.com.br"),
+    "terabyte": ("terabyte", "www.terabyteshop.com.br"),
+    "gigantec": ("gigantec", "www.gigantec.com.br"),
+    "magazine-luiza": ("magalu", "www.magazinevoce.com.br"),
+    "mercado-livre": ("mercadolivre", "produto.mercadolivre.com.br"),
+}
+
+
+def hardwarebarato(slug, headers):
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        raise ValueError("Hardware Barato: use o identificador da placa, ex.: rtx-5060-ti-16gb")
+    url = f"https://www.hardwarebarato.com/produtos/placas-de-video/{slug}"
+    resp = requests.get(url, headers=headers, timeout=30, allow_redirects=False)
+    resp.raise_for_status()
+    if resp.is_redirect is True:
+        raise ValueError("Hardware Barato: página redirecionada")
+    rows = BeautifulSoup(resp.text, "html.parser").select('table[data-slot="table"] tbody tr')
+    candidatos = {}
+    reconhecidas = 0
+    for row in rows:
+        cols = row.select("td")
+        tag = row.select_one("a[href] [data-valor-real]")
+        if len(cols) < 4 or not tag:
+            continue
+        valor = tag["data-valor-real"].strip()
+        if not re.fullmatch(r"R\$\s*[0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}", valor):
+            continue
+        reconhecidas += 1
+        destino = DESTINOS.get(cols[1].get_text(strip=True).lower())
+        if not destino:
+            continue
+        loja, host = destino
+        href = tag.find_parent("a")["href"]
+        link = urlsplit(href)
+        if link.scheme != "https" or link.netloc.lower() != host or len(link.path) < 2:
+            continue
+        nome = " ".join(cols[0].stripped_strings)
+        preco = float(valor[2:].strip().replace(".", "").replace(",", "."))
+        if not nome or not math.isfinite(preco) or preco <= 0 or _USADO.search(nome):
+            continue
+        codigo = hashlib.sha256((host + link.path.rstrip("/")).encode()).hexdigest()[:24]
+        candidatos[codigo] = Candidato(loja, "Hardware Barato", codigo, nome, preco, href)
+    if not reconhecidas:
+        raise ValueError("Hardware Barato: tabela de preços não reconhecida")
+    return list(candidatos.values())
+
+
 def fontes(destino):
+    if destino == "hardwarebarato":
+        return [("Hardware Barato", destino)]
     consultas = []
     if destino in ("magalu", "todas"):
         consultas.append(("Zoom", "magalu"))
@@ -164,7 +243,9 @@ def fontes(destino):
 
 def consultar(fonte, loja, termo, headers, filtro):
     encerradas = set()
-    if fonte == "Zoom":
+    if fonte == "Hardware Barato":
+        lote = hardwarebarato(termo, headers)
+    elif fonte == "Zoom":
         lote = magalu(termo, headers)
     else:
         lote = promobit(loja, termo, headers, encerradas=encerradas)
@@ -176,7 +257,7 @@ def consultar(fonte, loja, termo, headers, filtro):
 
 def executar(args: list[str], headers: dict, radar_path: str | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m garimpo radar" if radar_path else "python -m garimpo descobrir")
-    parser.add_argument("loja", choices=["todas", *PROMOBIT])
+    parser.add_argument("loja", choices=["todas", "hardwarebarato", *PROMOBIT])
     parser.add_argument("termo")
     parser.add_argument("--gpu", help="modelo da placa, por exemplo RTX 5060 Ti")
     parser.add_argument("--vram", type=int, help="capacidade em GB; requer --gpu")
@@ -209,7 +290,9 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
     print("Radar local, sem alertas." if radar_path else "Sem histórico ou alertas.")
     if opt.loja in ("magalu", "todas"):
         print("Zoom: data de atualização do preço não confirmada.")
-    if opt.loja != "magalu":
+    if opt.loja == "hardwarebarato":
+        print("Hardware Barato: preços indiretos, sem data confirmada; links encurtados excluídos.")
+    elif opt.loja != "magalu":
         print(f"Promobit: publicações de até {JANELA_HORAS} h. Busca vazia não confirma falta de estoque.")
     grupos = agrupar(itens)
     estados = {}
@@ -223,3 +306,44 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
             prefixo = f"[{estados[item]}] " if radar_path else ""
             print(("  " if len(grupo) > 1 else "") + prefixo + item.linha())
     print(f"Candidatos: {sum(map(len, grupos))} | Grupos: {len(grupos)}")
+
+def cobertura(args, headers):
+    """Amostra pública sem estado: uma página do Promobit por loja, não por termo."""
+    parser = argparse.ArgumentParser(prog="python -m garimpo cobertura")
+    parser.add_argument("termos", nargs="+", help="termos separados; use aspas para frases")
+    parser.add_argument("--placa", action="append", default=[], help="slug no Hardware Barato")
+    opt = parser.parse_args(args)
+    if not all(_normalizar(t) for t in opt.termos):
+        parser.error("termo vazio")
+    print("Amostra da primeira página. Zero resultados não confirma falta de estoque.")
+    sucessos = 0
+    for loja, (_, dominio) in PROMOBIT.items():
+        try:
+            hits = _pagina_promobit(loja, headers)
+            registros = [h for h in hits if isinstance(h, dict) and h.get("storeDomain") == dominio]
+            fim = sum(h.get("offerStatusName") == "FINISHED" for h in registros)
+            lote = _filtrar_promobit(loja, registros, "", None)
+            contagens = [f"{t}={sum(corresponde(t, c.titulo) for c in lote)}"
+                         for t in opt.termos]
+            print(f"Promobit/{loja}: lidas={len(registros)} encerradas={fim} "
+                  f"elegíveis({JANELA_HORAS}h)={len(lote)} | " + " | ".join(contagens))
+            sucessos += 1
+        except (ValueError, requests.RequestException) as exc:
+            print(f"Promobit/{loja}: erro: {exc}")
+    for termo in dict.fromkeys(opt.termos):
+        try:
+            lote = magalu(termo, headers)
+            print(f"Zoom/magalu: {termo}={len(lote)} (retorno da busca, sem filtro de modelo)")
+            sucessos += 1
+        except (ValueError, requests.RequestException) as exc:
+            print(f"Zoom/magalu: {termo}: erro: {exc}")
+    for slug in dict.fromkeys(opt.placa):
+        try:
+            lote = hardwarebarato(slug, headers)
+            for loja, _ in DESTINOS.values():
+                print(f"Hardware Barato/{loja}: {slug}={sum(c.loja == loja for c in lote)} links aceitos")
+            sucessos += 1
+        except (ValueError, requests.RequestException) as exc:
+            print(f"Hardware Barato/{slug}: erro: {exc}")
+    if not sucessos:
+        raise SystemExit("Nenhuma consulta concluída")

@@ -102,11 +102,17 @@ class Product:
                 if url.netloc.lower() in ("kabum.com.br", "www.kabum.com.br"):
                     match = re.fullmatch(r"/produto/([0-9]+)(?:/[^/]*)?/?", url.path)
                     loja = "kabum"
+                elif url.netloc.lower() in ("amazon.com.br", "www.amazon.com.br"):
+                    match = re.fullmatch(r"/(?:[a-zA-Z0-9_-]+/)?dp/([A-Z0-9]{10})/?", url.path)
+                    loja = "amazon"
+                elif url.netloc.lower() == "www.waz.com.br":
+                    match = re.fullmatch(r"/([a-zA-Z0-9_-]+)/p/?", url.path)
+                    loja = "waz"
                 elif url.netloc.lower() == "powertecgaming.com.br":
                     match = re.fullmatch(r"/([a-zA-Z0-9_-]+(?:\.html)?)/?", url.path)
                     loja = "powertec"
             if not loja or not match:
-                raise ValueError(f"{self.key}: URL inválida; use página HTTPS de produto KaBuM ou Powertec")
+                raise ValueError(f"{self.key}: URL inválida; use página HTTPS de produto KaBuM, Powertec, Amazon ou WAZ")
             codes = self.codigos.setdefault(loja, [])
             if match[1] not in map(str, codes):
                 codes.append(match[1])

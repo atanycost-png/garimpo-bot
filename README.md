@@ -152,7 +152,7 @@ A tabela é criada automaticamente sem apagar o histórico. Os contadores são p
 
 Campos **opcionais** em cada produto. As configurações anteriores continuam válidas. `gpu` compara a família, o número e o sufixo (RTX, GTX ou RX); `vram_gb` exige `gpu` e uma capacidade explícita. Uma busca com `gpu: RTX 5060 Ti` e `vram_gb: 16` aceita `RTX5060TI 16GB` e rejeita `RTX 5060 Ti 8GB + 16GB RAM`. O filtro é conservador e baseado no título: se houver modelos conflitantes, capacidades ambíguas ou indícios de kit/PC, pode descartar um anúncio válido. As regras `incluir`, `excluir` e de vendedor continuam valendo. Use `incluir: []` quando não precisar de expressões extras.
 
-`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`) e Powertec Gaming (slug de produto na raiz). Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
+`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`), Powertec Gaming (slug de produto na raiz), Amazon Brasil (`/dp/ASIN` ou `/nome/dp/ASIN`) e WAZ (`/slug/p`). Na Amazon só o total exibido é registrado, sem inferir parcelamento; a WAZ deve devolver exatamente o produto solicitado. Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
 
 ```yaml
 geral: {paginas: 1}
@@ -243,3 +243,23 @@ Para ativar, use `radar.ativo: true` e reinicie `run`. O radar usa uma thread no
 Cada busca aceita `termo`, `loja` (padrão `todas`), `gpu` e `vram_gb` opcionais. Usa as mesmas fontes de `descobrir`. A primeira consulta bem-sucedida por fonte, loja, termo e filtros é silenciosa, inclusive se vier vazia; reiniciar não reinicia essa referência. O histórico é compartilhado com o radar manual, mas não com as estatísticas de preços diretos.
 
 Por padrão alerta novas publicações e reaberturas, quedas de pelo menos 3% sobre a leitura anterior e cupons adicionados ou alterados. Alta isolada e remoção de cupom não alertam. Falhas de envio permitem nova tentativa se a publicação reaparecer sem mudança; um evento posterior invalida o anterior. Se o Telegram aceitar uma mensagem mas a conexão cair antes da confirmação, pode haver repetição.
+
+## Cobertura e radar de placas de vídeo
+
+```sh
+python -m garimpo cobertura "rtx 5060 ti" mouse memória ssd --placa rtx-5060-ti-16gb
+python -m garimpo descobrir hardwarebarato rtx-5060-ti-16gb --gpu "RTX 5060 Ti" --vram 16
+```
+
+`cobertura` não usa banco nem Telegram. Compara termos na primeira página do Promobit por loja (publicações elegíveis em 96 h), conta anúncios da Magalu nas buscas do Zoom e mostra links aceitos por loja para cada `--placa`. As contagens têm critérios diferentes, podem se sobrepor e não devem ser somadas. Erro de consulta não é falta de estoque. Os termos no Promobit aceitam palavras unidas, mas `mouse` não casa com `mousepad`.
+
+O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) exige o último segmento da página de modelo em vez de uma busca livre. Por isso, não é incluído em `todas`. Pode ser usado com `descobrir`, `radar` ou adicionando esta entrada em `radar.buscas`:
+
+```yaml
+- loja: hardwarebarato
+  termo: rtx-5060-ti-16gb
+  gpu: RTX 5060 Ti
+  vram_gb: 16
+```
+
+São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Encurtadores como `meli.la` não são seguidos. A identidade usa domínio e caminho, não parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.

@@ -391,6 +391,10 @@ def main(argv: list[str]) -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd == "cobertura":
+        from .descoberta import cobertura
+        cobertura(argv[2:], HEADERS)
+        return
     if argv[1:] == ["radar", "simular"]:
         from .radar_auto import Radar
         geral, _ = load_config(os.environ.get("CONFIG", "config.yaml"))

@@ -172,3 +172,35 @@ class Powertec(Catalogo):
         return [Offer(self.key, str(widget["data-mage2-installments-product-id"]), name, url,
                       self.label, True, pix, regular or pix, True, so_pix=not regular,
                       openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine\b", name, re.I)))]
+
+class Amazon(Catalogo):
+    def fetch_product(self, session, code):
+        if not re.fullmatch(r"[A-Z0-9]{10}", str(code)):
+            raise ErroCatalogo("Amazon: ASIN inválido")
+        url = f"{self.base}/dp/{code}"
+        resp = session.get(url, timeout=30, allow_redirects=False)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        asin = soup.select_one("input#ASIN")
+        name = text(soup.select_one("#productTitle"))
+        if resp.status_code != 200 or not name or not asin or asin.get("value") != code:
+            raise ErroCatalogo("Amazon: produto não confirmado ou página bloqueada")
+        stock = text(soup.select_one("#availability")).lower()
+        if re.search(r"indisponível|fora de estoque|esgotado", stock):
+            return []
+        price = soup.select_one("#corePriceDisplay_desktop_feature_div .priceToPay, "
+                                "#corePrice_feature_div .priceToPay")
+        if not re.search(r"\bem estoque\b", stock) or not price:
+            raise ErroCatalogo("Amazon: preço ou estoque não confirmado")
+        inteiro = price.select_one(".a-price-whole")
+        fracao = price.select_one(".a-price-fraction")
+        total = money(price.select_one(".a-offscreen"))
+        if not total and inteiro and fracao:
+            base = inteiro.get_text(strip=True).rstrip(",").replace(".", "")
+            if base.isdigit() and re.fullmatch(r"[0-9]{2}", text(fracao)):
+                total = float(f"{base}.{text(fracao)}")
+        if not total or total <= 0:
+            raise ErroCatalogo("Amazon: valor total ausente")
+        return [Offer(self.key, code, name, url, "Vendedor não informado", False,
+                      total, total, True, so_pix=True,
+                      openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine", name, re.I)))]
