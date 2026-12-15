@@ -137,6 +137,13 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 
 [MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de copyright.
 
+## P3.6 — fontes opcionais em teste
+
+- `ciapc` (CiaPC) e `mainfostore` (MA Infostore) em `buscas`: informe os termos como nas outras lojas. O preço anunciado entra apenas na referência à vista. Parcelas com juros não são usadas. Confirme pagamento e frete na loja.
+- `python -m garimpo descobrir boletando monitor`: consulta a primeira página pública do Boletando. O link abre a publicação, não a página de compra. O nome da loja é o informado pelo agregador, não uma verificação do vendedor.
+- Para acompanhar a nova fonte, acrescente `boletando` à lista `fontes` do radar do produto. Não entra automaticamente em `todas`. Publicações de até 96 horas, com cupom quando disponível. Só a marca explícita de expiração encerra um registro; ausência na busca não prova esgotamento.
+- `scripts/teste-p36.py` usa o YAML indicado por `CONFIG` com termos em `buscas.amazon` por produto para comparação. Não grava observações nem envia mensagens. `ssd`, `monitor` e `smartphone` são controles, não produtos novos no cadastro.
+
 ## Saúde das lojas
 
 No painel consolidado `python -m garimpo saude`, `Inativa` identifica uma consulta fora da configuração atual. Seu histórico permanece no banco e não aumenta o total de falhas recorrentes. A identificação direta é por loja e produto, não por termo.
