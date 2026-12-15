@@ -31,7 +31,7 @@ import yaml
 from .db import DB
 from .models import Limits, Offer, Product, faixas, level
 from .stores import STORES, get_store
-from .stores.catalogo import ErroCatalogo
+from .stores.catalogo import ErroCatalogo, FalhaPagina
 from .telegram import Telegram, brl, quantidade
 
 log = logging.getLogger("garimpo")
@@ -184,7 +184,9 @@ class Garimpo:
             except Exception as e:  # noqa: BLE001
                 self._falhou(loja, e)
                 erros[loja] = e
-                continue
+                if not isinstance(e, FalhaPagina) or not e.ofertas:
+                    continue
+                ofertas = e.ofertas
             self.lojas_ok.add(loja)
             if ofertas:
                 com_resultado.add(loja)
