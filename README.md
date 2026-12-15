@@ -7,7 +7,7 @@ Monitor de preços pessoal para peças de PC. Roda em Docker em qualquer servido
 - 🔎 Busca os produtos por termo ou por código. Filtros por regex descartam o que não interessa (outros modelos, kits, acessórios), e itens esgotados ficam de fora.
 - 💳 Guarda o preço **à vista (PIX)** e o **parcelado sem juros**, e considera as ofertas relâmpago.
 - 🎯 Calcula **alvo** e **teto** sozinho a partir do histórico: p25 e mediana dos menores preços de cada dia.
-- 🔔 Alerta sem spam: o mesmo item só gera um novo alerta se o preço cair mais 1%, se voltar ao estoque ou se cair de novo depois de ter subido acima do teto.
+- 🔔 Alerta sem spam: o mesmo item pode voltar a alertar ao atingir outra modalidade ou faixa, cair pelo menos 1% na mesma referência, voltar ao estoque ou retornar de fora dos limites.
 - 🛑 Se a loja bloquear (403/429), pausa automaticamente: 5, 10, 20... até 60 minutos.
 - 📊 Manda um resumo diário no Telegram.
 
@@ -152,7 +152,7 @@ A tabela é criada automaticamente sem apagar o histórico. Os contadores são p
 
 Campos **opcionais** em cada produto. As configurações anteriores continuam válidas. `gpu` compara a família, o número e o sufixo (RTX, GTX ou RX); `vram_gb` exige `gpu` e uma capacidade explícita. Uma busca com `gpu: RTX 5060 Ti` e `vram_gb: 16` aceita `RTX5060TI 16GB` e rejeita `RTX 5060 Ti 8GB + 16GB RAM`. O filtro é conservador e baseado no título: se houver modelos conflitantes, capacidades ambíguas ou indícios de kit/PC, pode descartar um anúncio válido. As regras `incluir`, `excluir` e de vendedor continuam valendo. Use `incluir: []` quando não precisar de expressões extras.
 
-`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`) e Powertec Gaming (slug de produto na raiz). Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
+`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`), Powertec Gaming (slug de produto na raiz), Amazon Brasil (`/dp/ASIN` ou `/nome/dp/ASIN`) e WAZ (`/slug/p`). Na Amazon só o total exibido é registrado, sem inferir parcelamento; a WAZ deve devolver exatamente o produto solicitado. Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
 
 ```yaml
 geral: {paginas: 1}
@@ -186,3 +186,200 @@ Requer a configuração básica do Compose (`.env` e `config.yaml` existentes). 
 ```sh
 docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p2.sh 2>&1 | tee teste-p2.txt
 ```
+
+## P3 experimental: descoberta manual
+
+```sh
+python -m garimpo descobrir todas "rtx 5060 ti" --gpu "RTX 5060 Ti" --vram 16
+python -m garimpo descobrir magalu "rtx 5060 ti"
+python -m garimpo descobrir terabyte "memoria"
+python -m garimpo descobrir pichau "radeon"
+python -m garimpo descobrir mercadolivre "smart tv"
+```
+
+- **Magalu via Zoom:** primeira página de busca. Apenas anúncios atribuídos à Magazine Luiza, sem marcação de marketplace. A data de atualização não está confirmada.
+- **Terabyte, Pichau e Mercado Livre via Promobit:** primeira página de promoções de cada loja, não o catálogo. O termo é filtrado localmente, ignorando acentos, espaços e pontuação. Só entram publicações com até 96 horas, data válida, domínio correspondente, preço positivo do tipo NORMAL e status APPROVED, RECENTS ou TOP_OFFER. A data é de publicação, não de verificação do preço. Cupons são exibidos sem aplicar descontos extras.
+
+`todas` consulta o Zoom e o Promobit para a Magalu e o Promobit para as outras três lojas. Para manter a compatibilidade, `magalu` sozinho consulta apenas o Zoom. Se alguma consulta falhar, o comando indica resultado parcial e mantém os resultados das outras. Se todas falharem, sai com erro.
+
+`--gpu` aplica o filtro de modelo ao título e exclui anúncios identificados como usados, recondicionados, vitrine ou open box. `--vram` requer `--gpu` e capacidade explícita em GB. O termo de busca continua obrigatório. Sem essas opções, a consulta não exige GPU ou capacidade.
+
+**Repetições:** a mesma publicação aparece uma vez por fonte, loja e ID. Para comparar fontes, anúncios da mesma loja com chip, memória e código de fabricante reconhecido coincidentes aparecem juntos. A identificação de códigos é conservadora (alguns padrões ASUS, Zotac, MSI e Gigabyte). Não presume vendedor idêntico: mantém os links, preços e cupons distintos. Sem código confiável, títulos parecidos ficam separados. Os grupos só valem para a execução atual.
+
+O comando não carrega `config.yaml`, não abre o banco e não envia Telegram. Confirme preço, vendedor, estoque e condições de pagamento na loja. Busca vazia não significa esgotamento. Esses agregadores não são fontes de monitoramento automático em `buscas`.
+
+## Radar local de promoções (experimental, sem Telegram)
+
+```sh
+python -m garimpo radar todas "rtx 5060 ti" --gpu "RTX 5060 Ti" --vram 16
+python -m garimpo radar listar
+python -m garimpo radar historico
+```
+
+`radar` usa as mesmas consultas e filtros de `descobrir`, mas grava `radar_ofertas` e `radar_eventos` no SQLite indicado por `DB_PATH` (padrão `data/garimpo.db`). Não altera as observações, os alertas ou as estatísticas do monitor. A consulta manual não envia mensagens. `once` roda apenas o monitor direto. `descobrir` continua sem gravação. `listar` e `historico` mostram até 50 registros locais sem consultar lojas. A limpeza é feita pelo radar automático quando ativo.
+
+O identificador é fonte + loja + ID de publicação, independente do termo usado. O agrupamento por modelo é apenas visual. A primeira leitura é `nova`; uma `repetida` só atualiza os dados e o contador. Alterações de preço anunciado em centavos (`queda`/`alta`) e mudanças de `cupom` geram um evento, combinados se simultâneos. Não há desconto calculado nem confirmação de preço na loja. Só o radar automático pode preencher `notificado_em`.
+
+O radar só marca `encerrada` quando o Promobit sinaliza `FINISHED` para um ID conhecido na página consultada. Se o ID voltar entre as ofertas elegíveis, gera `reaberta`. A ausência na página ou uma falha de rede não significa encerramento. `listar` mostra `desatualizada` após 24 horas sem observação e `fora da janela` após 96 horas da publicação no Promobit. São avisos de idade, não eventos de estoque.
+
+### Validar em contêiner descartável
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p3.sh 2>&1 | tee teste-p3.txt
+```
+
+O teste usa banco temporário, consulta todas as fontes e repete a busca da Magalu via Zoom. Se os anúncios não mudarem, a segunda leitura não gera novos eventos. Os resultados dependem da disponibilidade das fontes.
+
+## Radar automático no mesmo bot (opcional)
+
+Copie a seção `radar` de `config.example.yaml` para a raiz do `config.yaml`. Ajuste `buscas` e teste com `python -m garimpo radar simular`, mesmo com `ativo: false`. A simulação consulta fontes reais com banco descartável e exibe prévias de ofertas novas sem chamar o Telegram. Em Docker, para testar o exemplo sem substituir seu config:
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T -v "$PWD/config.example.yaml:/app/exemplo.yaml:ro" -e CONFIG=/app/exemplo.yaml garimpo python -m garimpo radar simular
+```
+
+Para ativar, use `radar.ativo: true` e reinicie `run`. O radar usa uma thread no mesmo processo, espera `intervalo_minutos` após cada rodada e compartilha `TELEGRAM_TOKEN`. Por padrão envia para `TELEGRAM_CHAT_ID`; para outro chat em que o bot possa publicar, defina `TELEGRAM_RADAR_CHAT_ID` no `.env`. Não rode duas instâncias sobre o mesmo banco.
+
+Cada busca aceita `termo`, `loja` (padrão `todas`), `gpu` e `vram_gb` opcionais. Usa as mesmas fontes de `descobrir`. A primeira consulta bem-sucedida por fonte, loja, termo e filtros é silenciosa, inclusive se vier vazia; reiniciar não reinicia essa referência. O histórico é compartilhado com o radar manual, mas não com as estatísticas de preços diretos.
+
+Por padrão alerta novas publicações e reaberturas, quedas de pelo menos 3% sobre a leitura anterior e cupons adicionados ou alterados. Alta isolada e remoção de cupom não alertam. Falhas de envio permitem nova tentativa se a publicação reaparecer sem mudança; um evento posterior invalida o anterior. Se o Telegram aceitar uma mensagem mas a conexão cair antes da confirmação, pode haver repetição.
+
+## Cobertura e radar de placas de vídeo
+
+```sh
+python -m garimpo cobertura "rtx 5060 ti" mouse memória ssd --placa rtx-5060-ti-16gb
+python -m garimpo descobrir hardwarebarato rtx-5060-ti-16gb --gpu "RTX 5060 Ti" --vram 16
+```
+
+`cobertura` não usa banco nem Telegram. Compara termos na primeira página do Promobit por loja (publicações elegíveis em 96 h), conta anúncios da Magalu nas buscas do Zoom e mostra links aceitos por loja para cada `--placa`. As contagens têm critérios diferentes, podem se sobrepor e não devem ser somadas. Erro de consulta não é falta de estoque. Os termos no Promobit aceitam palavras unidas, mas `mouse` não casa com `mousepad`.
+
+O [Hardware Barato](https://www.hardwarebarato.com/produtos/placas-de-video) usa o caminho da página de modelo em vez de uma busca livre. Não é incluído por padrão em `todas`. Pode ser usado com `descobrir`, `radar` ou adicionando esta entrada em `radar.buscas`:
+
+```yaml
+- loja: hardwarebarato
+  termo: rtx-5060-ti-16gb
+  gpu: RTX 5060 Ti
+  vram_gb: 16
+```
+
+São anúncios indiretos, sem data de atualização confirmada. Apenas links HTTPS para destinos permitidos são aceitos, inclusive a vitrine Magazine Você para Magalu. Os links podem conter referências de afiliados da fonte. Para GPUs com modelo e memória identificados, até dois links `meli.la` por página são avaliados sem redirecionamento automático. Só se aceita a vitrine `/social/hardwarebarato` do Mercado Livre com GPU e VRAM compatíveis no título e um único destino de produto no botão “Ir para produto”. Outros encurtadores são ignorados. O preço pode depender de cupom. A saúde registra a consulta à tabela, não a resolução de cada link. A identidade usa domínio e caminho; no Mercado Livre também preserva a seleção comercial (anúncio, vendedor e variação), sem parâmetros de rastreamento. A presença da loja na lista de destinos não garante anúncios disponíveis. Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p32.sh`.
+
+### Expansão do radar
+
+Para incluir o Hardware Barato em uma busca automática `loja: todas`, adicione `hardwarebarato: true` ao lado de `gpu` e `vram_gb` (veja `config.example.yaml`). O caminho é inferido pela GPU, com memória explícita para RTX 3060, 4060 Ti, 5060 Ti e RX 9060 XT. Nem todo modelo tem uma página correspondente. Para outros caminhos, use a entrada explícita `loja: hardwarebarato` com `termo` igual ao trecho após `/produtos/`:
+
+```sh
+python -m garimpo descobrir hardwarebarato processadores/ryzen-5-5500
+python -m garimpo descobrir hardwarebarato placas-mae/amd-am4-b450/asrock-b450m-hdv-r40
+python -m garimpo descobrir hardwarebarato memorias-ram/ddr4-8gb-3200
+python -m garimpo descobrir hardwarebarato fontes/gamemax-gp650-650w
+python -m garimpo radar saude
+```
+
+`radar saude` lê o último estado persistido por fonte, destino, termo e filtros do radar automático: quantidade, falhas consecutivas, última tentativa e último sucesso. Não consulta a rede nem mede entregas do Telegram. `vazio` é uma resposta sem candidatos aceitos. A simulação não modifica esses dados.
+
+Dentro de uma rodada, consultas idênticas rodam uma vez. Entre fontes, anúncios com mesma loja, GPU, memória, código de fabricante reconhecido, preço, cupom e mudança equivalente geram um só aviso após envio bem-sucedido. As publicações e eventos continuam separados no banco. Sem identidade forte não há supressão.
+
+Teste com banco descartável e Telegram bloqueado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p322.sh`.
+
+## P3.3 — um cadastro para o monitor e o radar
+
+```yaml
+radar:
+  ativo: true
+  intervalo_minutos: 15
+produtos:
+  gpu:
+    nome: RTX 5060 Ti 16GB
+    gpu: RTX 5060 Ti
+    vram_gb: 16
+    incluir: []
+    excluir: [notebook, kit]
+    buscas: {kabum: ["rtx 5060 ti"], amazon: ["rtx 5060 ti"]}
+    alvo_avista: 4500
+    teto_avista: 5000
+    radar:
+      ativo: true
+      fontes: [zoom, promobit, hardwarebarato]
+      herdar_limites: true
+```
+
+No `run`, habilite o radar global e o do produto. `once` permanece direto. `radar simular` usa banco temporário e simula novas publicações, mesmo com o interruptor global desligado. Usa o primeiro termo de busca direta (ou GPU/CPU/nome se não houver); `radar.termo` dentro do produto substitui essa escolha. Sem `fontes`, usa Zoom e Promobit. Hardware Barato automático aceita GPU, CPU ou RAM com frequência; use uma busca independente por caminho para outras categorias.
+
+- Com `herdar_limites: true`, usa somente referências **manuais** `alvo_avista` e `teto_avista` (`geral.alertar_teto: false` desativa o teto herdado). Sem referência habilitada a configuração é rejeitada. Não presume PIX, parcelas nem vendedor; não importa estatísticas automáticas. Produtos com restrição de vendedor não podem ativar a herança de cadastro.
+- Para limites próprios, omita `herdar_limites` e use `alvo` e/ou `teto` no radar do produto ou em `radar.buscas`. Valores em reais, inclusivos. Só alvo equivale a limitar pelo alvo. Sem limites próprios ou herança não há filtro por preço.
+- `incluir` exige todas as expressões regulares; `excluir` rejeita qualquer correspondência. Filtros adicionais do radar somam-se aos do produto. Preços acima do máximo ficam no histórico do radar, sem alerta. Entrar no teto ou alvo por uma queda pode avisar mesmo abaixo da queda percentual mínima, respeitando `alertar_quedas` e a primeira rodada silenciosa.
+- Remova a busca independente antiga se ela duplicar o produto. As regras são alternativas: uma regra sem teto pode permitir um aviso que outra bloquearia. Consultas iguais compartilham a coleta. A mesma publicação é registrada uma vez por rodada.
+
+Teste isolado: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p33.sh`.
+
+### Filtros de CPU e RAM
+
+Use um tipo por produto (`gpu`, `cpu` ou `ram`). Exemplo de entradas em `produtos`:
+
+```yaml
+produtos:
+  ryzen-5700x3d:
+    nome: Ryzen 7 5700X3D
+    cpu: Ryzen 7 5700X3D
+    buscas: {kabum: ["ryzen 7 5700x3d"]}
+    radar: {ativo: true, fontes: [zoom, promobit, hardwarebarato]}
+
+  ram-32:
+    nome: DDR4 32 GB (2x16) desktop
+    ram:
+      tipo: DDR4
+      capacidade_gb: 32
+      frequencia: 3200
+      modulos: 2
+      formato: desktop
+    buscas: {kabum: ["memoria ddr4 32gb 3200"]}
+    radar: {ativo: true, fontes: [hardwarebarato]}
+```
+
+O monitor e o radar automático aplicam os mesmos filtros ao título, além de `incluir` e `excluir`. A busca independente em `radar.buscas` também aceita `cpu` e `ram`. A configuração não altera retroativamente as observações salvas.
+
+- CPU: informe a família e o modelo com sufixo (Ryzen 5 5500, Intel Core i5-12400F, Core Ultra 5 225F). O filtro rejeita outros sufixos, kits e indícios de computador completo. Não reconhece anúncios que trazem só o código de fabricante.
+- RAM: `tipo` (DDR3, DDR4, DDR5) e `capacidade_gb` total são obrigatórios. `frequencia` é um inteiro como 3200. `modulos` exige composição explícita como 2x16GB ou 16GB x 2. `formato: desktop` exige desktop, DIMM ou UDIMM; `notebook` exige SO-DIMM, notebook ou laptop. Omitir formato permite ambos. Não assume que 32GB é um pente único. Se um requisito não estiver indicado, a oferta é descartada.
+- No Hardware Barato, o caminho automático de RAM exige frequência e o de CPU depende da existência da página. `vazio` não confirma falta de estoque. Links novos do Mercado Livre descartam rastreamento e mantêm filtros do anúncio e vendedor informados.
+
+Teste sem Telegram nem banco de produção: `docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p332.sh`.
+
+### Resumo, agrupamento e manutenção
+
+- `python -m garimpo resumo --simular` monta o texto localmente, sem enviar. `resumo` sem argumento continua enviando ao chat principal. O horário usa `geral.resumo_diario`. Um envio recusado não marca o resumo como entregue; a próxima rodada pode tentar de novo.
+- Com radar ativo no mesmo chat, o resumo mostra primeiro o monitor direto e depois preços anunciados, não confirmados. Com chats diferentes, o radar fica fora do resumo principal por padrão. `radar.incluir_no_resumo` força a inclusão (`true`) ou exclusão (`false`). Mensagens grandes podem ser divididas pelo Telegram.
+- O resumo do radar considera a última observação elegível de cada publicação vista hoje pelo automático, dentro dos limites da coleta, inclusive na primeira rodada silenciosa. Descarta encerradas e publicações fora da janela. Mostra até cinco grupos em ordem de preço e três anúncios por grupo. Não representa confirmação de estoque nem histórico de mínimas diretas.
+- Alertas da mesma rodada e destaques do dia agrupam lojas diferentes quando há identificação forte: GPU + VRAM + código de peça reconhecido ou CPU + código de caixa Intel/AMD reconhecido. Cada anúncio mantém link, evento e histórico independentes. Preços ou títulos parecidos sozinhos não bastam. RAM e CPU sem código compatível ficam separadas.
+- `python -m garimpo saude` combina monitor e radar. Consultas com pelo menos duas falhas seguidas vêm destacadas. `radar saude` continua exclusivo do radar. Resposta vazia não é falha.
+- `radar.historico_dias` (padrão 90) controla a limpeza após a primeira rodada automática do dia e após reiniciar. Eventos antigos, ofertas inativas e diagnósticos antigos são removidos. Ofertas ainda observadas e eventos com entrega pendente válida são preservados. Pendências de ofertas encerradas ou sem observação além da retenção expiram. Uma publicação removida e depois reencontrada pode voltar como nova. O monitor direto continua usando `geral.historico_dias`.
+
+Teste isolado com dados reais, envio simulado e banco descartável:
+
+```sh
+docker compose -p garimpo-teste run --build --rm -T garimpo sh -s < scripts/teste-p333.sh
+```
+
+### Homologação P3.4 e atualização
+
+Na raiz do **clone de testes** (`~/apps/garimpo-teste`), use Bash no host Linux com Python 3, Docker e espaço para cópias temporárias:
+
+```bash
+set -o pipefail
+sh scripts/teste-p34.sh 2>&1 | tee teste-p34.txt
+```
+
+O script espera o contêiner antigo `garimpo` com montagens `/app/data` e `/app/config.yaml` e banco `garimpo.db`. Não adivinha outros caminhos. Usa `docker inspect` apenas para localizar essas montagens e a API de backup do SQLite com origem em modo de leitura. A pasta temporária privada é descartada ao sair: **não é um backup permanente**. O `.env` não é copiado. Não rode com `sudo` para contornar falhas de identificação ou permissão.
+
+A suíte e a validação da cópia rodam sem rede, com a imagem `garimpo-teste:p34`. Contadores de alertas podem aumentar na separação por modalidade. Só o último ensaio usa lojas reais (KaBuM e Hardware Barato), com dados descartáveis e Telegram simulado. Confira a saúde mesmo em caso de saída zero. `sh scripts/teste-p34.sh --fixture` usa dados sintéticos, sem consultar o contêiner antigo ou lojas.
+
+- O Compose agora deixa o nome do contêiner a cargo do projeto. Prefira `docker compose logs garimpo` e `docker compose ps` no diretório correto. Não compartilhe diretório de dados nem rode dois emissores sobre o mesmo banco. Revise automações que dependam do nome fixo antes de atualizar.
+- Cada modalidade que atingiu o limite tem sua referência. O monitor só confirma o envio após HTTP 200 e `ok: true`; se falhar, reavalia a oferta na próxima coleta. As chaves antigas são convertidas na primeira rodada com ofertas a partir do histórico disponível. Sem observação correspondente, a referência antiga fica arquivada e pode haver um novo aviso. O resumo agendado retoma blocos pendentes no mesmo dia e destino. Interrupção entre entrega e gravação do recibo ainda pode repetir mensagens.
+- No radar, as páginas Promobit são reutilizadas por loja somente na rodada automática, incluindo falhas. Reservas são feitas por bloco antes do envio. A identidade antiga do Mercado Livre migra pelo último link conhecido quando o caminho reaparece; ofertas já sobrescritas não são reconstruídas.
+- Antes de produção, valide a cópia, o envio autorizado em chat de teste e um ciclo diário isolado. Registre a imagem e a configuração anteriores, faça backup privado verificável do banco e dos arquivos locais e mantenha o projeto Compose original. Comece com radar desativado. Se houver regressão, pare a nova instância, preserve o estado recente e recupere a versão anterior com a configuração correspondente; se necessário restaure o backup validado, conciliando gravações posteriores. Nunca use `down -v` para atualizar.
+
+### Ensaio opcional de 24 horas no NUC (Telegram real)
+
+Use o clone de teste limpo, revisado, em Linux com Python 3.9+ e Docker local. Crie um grupo privado **Garimpo Teste** só com você e o bot existente. Não adicione outros participantes nem torne o grupo público durante o ensaio. Não use o chat de produção. Rode `python3 scripts/homologacao.py` no host e informe o ID negativo do grupo localmente. O script confere ID, título, tipo, privacidade e quantidade de membros no início. Não consulta `getUpdates` nem altera webhooks. Requer o contêiner original `garimpo` com token e ID principal numérico. O script lê esses valores via Docker, passa a credencial em arquivo temporário privado removido na inicialização e não altera a configuração original.
+
+O contêiner descartável `garimpo-hml-24h` roda em segundo plano com banco e configuração próprios. Monitora um i5-12400F na KaBuM e no Hardware Barato em intervalos de aproximadamente 15 minutos, com aviso da primeira rodada do radar e resumo às 21h (se já passou, tenta na primeira rodada). Não modifica limites reais nem copia o banco de produção. O relatório `resultado.txt` fica na pasta indicada pelo script, junto ao banco de teste. Guarde apenas o necessário após verificar o resultado. Para interromper antecipadamente: `docker stop garimpo-hml-24h`. Não reinicia após reboot; um ensaio interrompido não equivale a 24 horas.

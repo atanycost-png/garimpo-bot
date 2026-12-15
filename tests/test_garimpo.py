@@ -224,7 +224,7 @@ class TestGarimpo(unittest.TestCase):
             )
         self.g = G.Garimpo(cfg, os.path.join(self.tmp.name, "g.db"))
         self.enviadas = []
-        self.g.tg.send = self.enviadas.append
+        self.g.tg.send = lambda text: self.enviadas.append(text) or True
 
     def tearDown(self):
         self.g.db.conn.close()
@@ -879,7 +879,7 @@ class TestRevisao(unittest.TestCase):
                     "    auto: false\n    alvo_parcelado: 5000\n    teto_parcelado: 6000\n")
         self.g = G.Garimpo(self.cfg, os.path.join(self.tmp.name, "g.db"))
         self.enviadas = []
-        self.g.tg.send = self.enviadas.append
+        self.g.tg.send = lambda text: self.enviadas.append(text) or True
         self.vitrine = []            # o que a "loja" devolve em cada rodada
         self.falhar = False
         self._orig = kabum.fetch

@@ -14,6 +14,7 @@ Para usar uma loja VTEX que não está registrada, use no config a loja
 """
 from __future__ import annotations
 
+import re
 import time
 from urllib.parse import quote
 
@@ -81,7 +82,7 @@ def parse_products(products: list, store: str) -> list[Offer]:
 def _total(resources: str | None) -> int | None:
     # "0-49/123" -> 123
     try:
-        return int(resources.split("/")[1])
+        return int(resources.split("/")[1]) if resources else None
     except (AttributeError, IndexError, ValueError):
         return None
 
@@ -114,3 +115,17 @@ class VtexStore:
                 break
             time.sleep(delay)
         return result
+
+class Waz(VtexStore):
+    def fetch_product(self, session, code):
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", str(code)):
+            raise ValueError("WAZ: identificador inválido")
+        url = f"{self.base}/{code}/p"
+        resp = session.get(f"{self.base}/api/catalog_system/pub/products/search/{code}/p",
+                           timeout=30, allow_redirects=False)
+        resp.raise_for_status()
+        data = resp.json()
+        if (resp.status_code not in (200, 206) or not isinstance(data, list) or len(data) != 1
+                or not isinstance(data[0], dict) or data[0].get("link") != url):
+            raise ValueError("WAZ: não foi possível confirmar a URL do produto")
+        return parse_products(data, self.store)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from .hardware import cpu_matches, cpu_slug, ram_matches, validar_ram
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
@@ -45,6 +46,16 @@ def _chip(text: str) -> str:
     return re.sub(r"[ -]", "", text.lower())
 
 
+def gpu_identidade(title: str) -> tuple[str, int] | None:
+    """Assinatura conservadora: só identifica uma GPU com capacidade explícita."""
+    chips = {_chip(x) for x in _GPU.findall(title)}
+    sizes = {int(x) for x in _MEMORIA.findall(title)}
+    if len(chips) != 1 or len(sizes) != 1:
+        return None
+    chip, size = chips.pop(), sizes.pop()
+    return (chip, size) if gpu_matches(title, chip, size) else None
+
+
 def gpu_matches(title: str, gpu: str, vram: int | None) -> bool:
     if _SISTEMA.search(title) or {_chip(x) for x in _GPU.findall(title)} != {_chip(gpu)}:
         return False
@@ -79,7 +90,16 @@ class Product:
     vram_gb: int | None = None
     urls: list[str] = field(default_factory=list)
 
+    cpu: str | None = None
+    ram: dict | None = None
+
     def __post_init__(self):
+        if sum(x is not None for x in (self.gpu, self.cpu, self.ram)) > 1:
+            raise ValueError("Escolha apenas um tipo: gpu, cpu ou ram")
+        if self.ram is not None:
+            validar_ram(self.ram)
+        if self.cpu is not None:
+            cpu_slug(self.cpu)
         # Converter apenas URLs reconhecidas em IDs. O adaptador reconstrói o destino.
         if not isinstance(self.urls, list):
             raise ValueError(f"{self.key}: urls deve ser uma lista")
@@ -92,11 +112,17 @@ class Product:
                 if url.netloc.lower() in ("kabum.com.br", "www.kabum.com.br"):
                     match = re.fullmatch(r"/produto/([0-9]+)(?:/[^/]*)?/?", url.path)
                     loja = "kabum"
+                elif url.netloc.lower() in ("amazon.com.br", "www.amazon.com.br"):
+                    match = re.fullmatch(r"/(?:[a-zA-Z0-9_-]+/)?dp/([A-Z0-9]{10})/?", url.path)
+                    loja = "amazon"
+                elif url.netloc.lower() == "www.waz.com.br":
+                    match = re.fullmatch(r"/([a-zA-Z0-9_-]+)/p/?", url.path)
+                    loja = "waz"
                 elif url.netloc.lower() == "powertecgaming.com.br":
                     match = re.fullmatch(r"/([a-zA-Z0-9_-]+(?:\.html)?)/?", url.path)
                     loja = "powertec"
             if not loja or not match:
-                raise ValueError(f"{self.key}: URL inválida; use página HTTPS de produto KaBuM ou Powertec")
+                raise ValueError(f"{self.key}: URL inválida; use página HTTPS de produto KaBuM, Powertec, Amazon ou WAZ")
             codes = self.codigos.setdefault(loja, [])
             if match[1] not in map(str, codes):
                 codes.append(match[1])
@@ -124,6 +150,10 @@ class Product:
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
             return False
         name = offer.name
+        if self.ram and not ram_matches(name, self.ram):
+            return False
+        if self.cpu and not cpu_matches(name, self.cpu):
+            return False
         if self.gpu and not gpu_matches(name, self.gpu, self.vram_gb):
             return False
         if not all(re.search(p, name, re.IGNORECASE) for p in self.incluir):
@@ -133,15 +163,20 @@ class Product:
         return True
 
 
-def level(offer: Offer, lim: Limits) -> str | None:
-    """'alvo' (bom negócio), 'teto' (preço aceitável) ou None."""
-    def hit(price, limit):
-        return limit is not None and price <= limit
+def faixas(offer: Offer, lim: Limits) -> dict[str, float]:
+    valores = {"avista": offer.price_avista}
+    if not offer.so_pix:
+        valores["parcelado"] = offer.price_parcelado
+    atingidas = {}
+    for modo, preco in valores.items():
+        for faixa in ("alvo", "teto"):
+            limite = getattr(lim, f"{faixa}_{modo}")
+            if limite is not None and preco <= limite:
+                atingidas[f"{faixa}:{modo}"] = preco
+                break
+    return atingidas
 
-    # quando a loja só informa o PIX, o preço no cartão é desconhecido: só vale o limite à vista
-    parcelado = None if offer.so_pix else offer.price_parcelado
-    if (parcelado is not None and hit(parcelado, lim.alvo_parcelado)) or hit(offer.price_avista, lim.alvo_avista):
-        return "alvo"
-    if (parcelado is not None and hit(parcelado, lim.teto_parcelado)) or hit(offer.price_avista, lim.teto_avista):
-        return "teto"
-    return None
+
+def level(offer: Offer, lim: Limits) -> str | None:
+    niveis = {k.split(":")[0] for k in faixas(offer, lim)}
+    return "alvo" if "alvo" in niveis else "teto" if niveis else None

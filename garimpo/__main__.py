@@ -7,26 +7,32 @@ Uso:
   python -m garimpo stats [dias]   # mín / p25 / mediana dos menores preços diários
   python -m garimpo resumo         # manda o resumo do dia no Telegram agora
   python -m garimpo test-telegram  # manda uma mensagem de teste
+  python -m garimpo radar <loja> "<termo>"  # salva mudanças no radar local
+  python -m garimpo radar listar|historico  # consulta local sem rede
+  python -m garimpo descobrir <loja> "<termo>"  # consulta manual em agregadores
   python -m garimpo testar <loja> "<termo>"  # mostra tudo que a loja devolve (sem filtros)
 """
 from __future__ import annotations
 
 import html
+import json
 import logging
 import os
 import random
 import re
 import sys
 import time
+import threading
+import tempfile
 
 import requests
 import yaml
 
 from .db import DB
-from .models import Limits, Offer, Product, level
+from .models import Limits, Offer, Product, faixas, level
 from .stores import STORES, get_store
 from .stores.catalogo import ErroCatalogo
-from .telegram import Telegram, brl
+from .telegram import Telegram, brl, quantidade
 
 log = logging.getLogger("garimpo")
 
@@ -54,10 +60,19 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
         )
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
+    from .regras_radar import derivar
+    herdadas = []
     produtos = []
     for chave, campos in (cfg.get("produtos") or {}).items():
         try:
-            p = Product(key=chave, **(campos or {}))
+            dados = dict(campos or {})
+            radar = dados.pop("radar", {})
+            if any(k in dados for k in ("gpu", "cpu", "ram")):
+                dados.setdefault("incluir", [])
+            p = Product(key=chave, **dados)
+            regra = derivar(p, radar, (cfg.get("geral") or {}).get("alertar_teto", True))
+            if regra:
+                herdadas.append(regra)
             for padrao in p.incluir + p.excluir:
                 re.compile(padrao)
         except TypeError as e:
@@ -67,7 +82,15 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
         except ValueError as e:
             sys.exit(f"config.yaml: {e}")
         produtos.append(p)
-    return cfg.get("geral") or {}, produtos
+    geral = cfg.get("geral") or {}
+    if "radar" in cfg:
+        geral["radar"] = cfg["radar"]
+    if herdadas:
+        radar = geral.setdefault("radar", {})
+        if not isinstance(radar, dict) or not isinstance(radar.get("buscas", []), list):
+            sys.exit("config.yaml: confira radar.buscas")
+        radar.setdefault("buscas", []).extend(herdadas)
+    return geral, produtos
 
 
 def hora_config(valor) -> str | None:
@@ -94,6 +117,8 @@ def is_block(err: Exception) -> bool:
 class Garimpo:
     def __init__(self, config_path: str, db_path: str):
         self.geral, self.produtos = load_config(config_path)
+        from .radar_auto import Radar
+        self.radar = Radar(self.geral.get("radar", {}), db_path, HEADERS)
         self.db = DB(db_path)
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
@@ -118,9 +143,9 @@ class Garimpo:
             return p.manual_limits
         c, a = s["parcelado"], s["avista"]
         auto_cartao = c is not None and s["dias_parcelado"] >= minimo
-        origem = f"auto ({s['dias_com_dados']} dias à vista, {s['dias_parcelado']} no cartão)"
+        origem = f"auto ({quantidade(s['dias_com_dados'], 'dia')} à vista, {s['dias_parcelado']} no cartão)"
         if not auto_cartao:
-            origem = f"auto à vista ({s['dias_com_dados']} dias), cartão manual"
+            origem = f"auto à vista ({quantidade(s['dias_com_dados'], 'dia')}), cartão manual"
         return Limits(
             alvo_parcelado=round(c["p25"], 2) if auto_cartao else p.alvo_parcelado,
             teto_parcelado=round(c["mediana"], 2) if auto_cartao else p.teto_parcelado,
@@ -219,13 +244,14 @@ class Garimpo:
 
             lim = self.limits(p)  # calculado ANTES de salvar a rodada atual
             menor_antes = self.db.min_ever(p.key)
+            self.db.migrar_alertas(p.key)
             self.db.save(p.key, ofertas)
             vista = min(ofertas, key=lambda o: o.price_avista)
             cartao = min((o for o in ofertas if not o.so_pix), key=lambda o: o.price_parcelado, default=None)
             melhores = f"{brl(vista.price_avista)} à vista ({vista.store} - {vista.seller})"
             if cartao:
                 melhores += f" / {brl(cartao.price_parcelado)} parcelado ({cartao.store} - {cartao.seller})"
-            log.info("[%s] %d ofertas | %s | limites %s", p.key, len(ofertas), melhores, lim.origem)
+            log.info("[%s] %s | %s | limites %s", p.key, quantidade(len(ofertas), "oferta"), melhores, lim.origem)
 
             for o in sorted(ofertas, key=lambda o: o.preco_ref):
                 nivel = level(o, lim)
@@ -235,15 +261,22 @@ class Garimpo:
                     continue
                 if nivel == "teto" and not self.geral.get("alertar_teto", True):
                     continue
-                anterior = self.db.last_alert(p.key, o, nivel)
-                if anterior is not None and o.preco_ref > anterior * (1 - QUEDA_MINIMA_REALERTA):
+                referencias = faixas(o, lim)
+                if not self.geral.get("alertar_teto", True):
+                    referencias = {k: v for k, v in referencias.items() if k.startswith("alvo:")}
+                for chave, valor in referencias.items():
+                    anterior = self.db.last_alert(p.key, o, chave)
+                    if anterior is None or valor <= anterior * (1 - QUEDA_MINIMA_REALERTA):
+                        break
+                else:
                     continue
                 recorde = not o.so_pix and menor_antes is not None and o.price_parcelado < menor_antes
-                self.tg.send(self._mensagem(p, o, nivel, recorde, lim))
-                self.db.mark_alert(p.key, o, nivel, o.preco_ref)
-                if nivel == "alvo":
-                    # evita um "abaixo do teto" depois, quando o preço SUBIR do alvo para a faixa do teto
-                    self.db.mark_alert(p.key, o, "teto", o.preco_ref)
+                if self.tg.send(self._mensagem(p, o, nivel, recorde, lim)) is not True:
+                    continue
+                # Ao subir do alvo ao teto da mesma modalidade, não repetir.
+                referencias.update({k.replace("alvo:", "teto:"): v for k, v in referencias.items()
+                                    if k.startswith("alvo:")})
+                self.db.confirmar_alertas(p.key, o, referencias)
 
         self.talvez_resumo()
 
@@ -274,7 +307,7 @@ class Garimpo:
         if recorde:
             linhas.append("📉 Menor preço já registrado pelo Garimpo!")
         linhas.append(self._linha_limites(lim))
-        linhas.append(o.url)
+        linhas.append(html.escape(o.url))
         return "\n".join(linhas)
 
     @staticmethod
@@ -299,17 +332,38 @@ class Garimpo:
         hoje = time.strftime("%Y-%m-%d")
         if time.strftime("%H:%M") < hora or self.db.get_meta("ultimo_resumo") == hoje:
             return
-        self.enviar_resumo()
+        if self.db.get_meta("ultima_limpeza_direta") != hoje:
+            self.limpar_historico()
+            self.db.set_meta("ultima_limpeza_direta", hoje)
+        # Congelar o texto para que uma nova coleta não mude os blocos pendentes.
+        chave = "resumo_pendente"
+        estado: dict = json.loads(self.db.get_meta(chave) or "{}")
+        destino = [hoje, self.tg.chat_id, os.getenv("TELEGRAM_RADAR_CHAT_ID"),
+                   self.radar.ativo, self.radar.cfg.get("incluir_no_resumo")]
+        if estado.get("destino") != destino:
+            estado = {"destino": destino, "partes": Telegram.partes(self.montar_resumo())}
+        while estado["partes"]:
+            if self.tg.send(estado["partes"][0]) is not True:
+                return
+            estado["partes"].pop(0)
+            self.db.set_meta(chave, json.dumps(estado))
         self.db.set_meta("ultimo_resumo", hoje)
+        self.db.set_meta(chave, "{}")
+
+    def limpar_historico(self):
         dias = int(self.geral.get("historico_dias", 365))
         apagadas = self.db.prune(dias)
         if apagadas:
-            log.info("Histórico: %d observações com mais de %d dias apagadas", apagadas, dias)
+            log.info("Histórico: %s com mais de %s", quantidade(apagadas, "observação removida", "observações removidas"), quantidade(dias, "dia"))
 
-    def enviar_resumo(self) -> None:
+    def montar_resumo(self) -> str:
         hoje = time.strftime("%Y-%m-%d")
         dias = int(self.geral.get("auto_dias", 30))
         linhas = [f"📊 <b>Resumo do Garimpo</b> — {time.strftime('%d/%m')}"]
+        separado = os.getenv("TELEGRAM_RADAR_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID")
+        integrar = self.radar.ativo and self.radar.cfg.get("incluir_no_resumo", separado == os.getenv("TELEGRAM_CHAT_ID"))
+        if integrar:
+            linhas.append("🏪 <b>Monitor direto</b>")
         for p in self.produtos:
             linhas.append(f"\n<b>{html.escape(p.nome)}</b>")
             precos = []
@@ -324,15 +378,23 @@ class Garimpo:
                 for label, values, count in (("À vista", s["avista"], s["dias_com_dados"]),
                                              ("Cartão", s["parcelado"], s["dias_parcelado"])):
                     if values:
-                        linhas.append(f"{label} ({count} dias): mín {brl(values['min'])} | "
+                        linhas.append(f"{label} ({quantidade(count, 'dia')}): mín {brl(values['min'])} | "
                                       f"p25 {brl(values['p25'])} | mediana {brl(values['mediana'])}")
             linhas.append(self._linha_limites(self.limits(p)))
-        self.tg.send("\n".join(linhas))
+        if integrar:
+            from .painel import resumo
+            linhas.extend(resumo(self.db.conn))
+        return "\n".join(linhas)
+
+    def enviar_resumo(self) -> bool:
+        return self.tg.send(self.montar_resumo()) is not False
 
     # ---------- loop ----------
     def loop(self) -> None:
+        if self.radar.ativo:
+            threading.Thread(target=self.radar.loop, name="radar", daemon=True).start()
         intervalo = max(INTERVALO_MINIMO_SEG, float(self.geral.get("intervalo_minutos", 3)) * 60)
-        log.info("Garimpo iniciado: %d produtos, a cada %.0f s", len(self.produtos), intervalo)
+        log.info("Garimpo iniciado: %s, a cada %.0f s", quantidade(len(self.produtos), "produto"), intervalo)
         while True:
             inicio = time.time()
             try:
@@ -346,14 +408,21 @@ class Garimpo:
         def data(ts):
             return time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(ts)) if ts is not None else "nunca"
 
-        rows = self.db.saude()
-        if not rows:
-            print("Sem coletas registradas. Execute once ou run.")
-        for row in rows:
+        from .radar_auto import saude_radar
+        linhas = [(n, "Radar | " + texto) for n, texto in saude_radar(self.db.conn)]
+        for row in self.db.saude():
             motivo = f" ({row['motivo']})" if row["motivo"] else ""
-            print(f"{row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
-                  f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
-                  f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
+            texto = (f"Direto | {row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
+                     f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
+                     f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
+            linhas.append((row["consecutivas"], texto))
+        if not linhas:
+            print("Sem coletas registradas. Execute once ou run.")
+            return
+        recorrentes = sum(n >= 2 for n, _ in linhas)
+        print(quantidade(recorrentes, "falha recorrente", "falhas recorrentes") + " (2 ou mais seguidas)")
+        for n, texto in sorted(linhas, key=lambda x: -x[0]):
+            print(("⚠ " if n >= 2 else "") + texto)
 
     def print_stats(self, dias: int) -> None:
         for p in self.produtos:
@@ -363,10 +432,10 @@ class Garimpo:
                 print(f"{p.nome}: sem dados ainda")
                 continue
             a, c = s["avista"], s["parcelado"]
-            print(f"\n{p.nome} — últimos {dias} dias ({s['dias_com_dados']} dias com dados)")
+            print(f"\n{p.nome} — {'último' if dias == 1 else 'últimos'} {quantidade(dias, 'dia')} ({quantidade(s['dias_com_dados'], 'dia')} com dados)")
             print(f"  À vista:   mín {brl(a['min'])} | p25 {brl(a['p25'])} | mediana {brl(a['mediana'])}")
             if c:
-                print(f"  Parcelado ({s['dias_parcelado']} dias): mín {brl(c['min'])} | "
+                print(f"  Parcelado ({quantidade(s['dias_parcelado'], 'dia')}): mín {brl(c['min'])} | "
                       f"p25 {brl(c['p25'])} | mediana {brl(c['mediana'])}")
             else:
                 print("  Parcelado: sem dados")
@@ -379,6 +448,34 @@ def main(argv: list[str]) -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd == "cobertura":
+        from .descoberta import cobertura
+        cobertura(argv[2:], HEADERS)
+        return
+    if argv[1:] == ["radar", "saude"]:
+        from .radar_auto import mostrar_saude
+        mostrar_saude(os.environ.get("DB_PATH", "data/garimpo.db"))
+        return
+    if argv[1:] == ["radar", "simular"]:
+        from .radar_auto import Radar
+        geral, _ = load_config(os.environ.get("CONFIG", "config.yaml"))
+        cfg = geral.get("radar")
+        if not isinstance(cfg, dict):
+            raise SystemExit("Configure radar.buscas para simular")
+        with tempfile.TemporaryDirectory() as tmp:
+            radar = Radar(dict(cfg, ativo=True, avisar_primeira_rodada=True),
+                          os.path.join(tmp, "simulacao.db"), HEADERS)
+            radar.rodada(simular=True)
+        return
+    if cmd in ("descobrir", "radar"):
+        from .descoberta import executar
+        path = os.environ.get("DB_PATH", "data/garimpo.db") if cmd == "radar" else None
+        if path is not None and len(argv) == 3 and argv[2] in ("listar", "historico"):
+            from .radar import mostrar
+            mostrar(path, historico=argv[2] == "historico")
+        else:
+            executar(argv[2:], HEADERS, path)
+        return
     g = Garimpo(
         os.environ.get("CONFIG", "config.yaml"),
         os.environ.get("DB_PATH", "data/garimpo.db"),
@@ -392,7 +489,12 @@ def main(argv: list[str]) -> None:
     elif cmd == "stats":
         g.print_stats(int(argv[2]) if len(argv) > 2 else 30)
     elif cmd == "resumo":
-        g.enviar_resumo()
+        if argv[2:] == ["--simular"]:
+            print(g.montar_resumo())
+        elif argv[2:]:
+            raise SystemExit("Uso: resumo [--simular]")
+        else:
+            g.enviar_resumo()
     elif cmd == "testar":
         loja = get_store(argv[2]) if len(argv) >= 4 else None
         if loja is None:
@@ -403,7 +505,7 @@ def main(argv: list[str]) -> None:
             flags = ("" if o.available else " [esgotado]") + (" [open box]" if o.openbox else "")
             cartao = "só à vista" if o.so_pix else brl(o.price_parcelado)
             print(f"{cartao:>14} | {brl(o.price_avista):>14} | {o.seller[:18]:18} | {o.name[:80]}{flags}")
-        print(f"\n{len(ofertas)} ofertas (parcelado | à vista | vendedor | nome)")
+        print(f"\n{quantidade(len(ofertas), 'oferta')} (parcelado | à vista | vendedor | nome)")
     elif cmd == "test-telegram":
         ok = g.tg.send("⛏️ Garimpo conectado!")
         print("✅ Mensagem enviada ao Telegram." if ok else "❌ Não foi possível enviar. Veja o erro acima.")
