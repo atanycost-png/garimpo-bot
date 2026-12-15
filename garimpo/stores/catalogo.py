@@ -251,8 +251,12 @@ class Amazon(Catalogo):
             return []
         price = soup.select_one("#corePriceDisplay_desktop_feature_div .priceToPay, "
                                 "#corePrice_feature_div .priceToPay")
-        if not re.search(r"\bem estoque\b", stock) or not price:
-            raise ErroCatalogo("Amazon: preço ou estoque não confirmado")
+        if not re.search(r"\bem estoque\b", stock):
+            if stock.startswith("estimativa de envio"):
+                raise ErroCatalogo("Amazon: envio estimado, sem confirmação de estoque")
+            raise ErroCatalogo("Amazon: estoque não confirmado")
+        if not price:
+            raise ErroCatalogo("Amazon: preço principal ausente")
         inteiro = price.select_one(".a-price-whole")
         fracao = price.select_one(".a-price-fraction")
         total = money(price.select_one(".a-offscreen"))
