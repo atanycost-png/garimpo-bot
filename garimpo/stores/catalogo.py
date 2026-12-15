@@ -93,15 +93,21 @@ class Catalogo:
             offers.update((o.code, o) for o in items)
             if items and len(offers) == before:
                 break
-            link = soup.select_one('a[rel~=next], a.next, a.s-pagination-next, '
-                                   'a[aria-label*="próxima" i], .andes-pagination__button--next a, '
-                                   'a[data-testid="pagination-next"]')
-            if not link or not link.get("href"):
-                break
-            url = urljoin(url, str(link["href"]))
-            if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
+            url = self._proxima(soup, url, term, page)
+            if not url:
                 break
         return list(offers.values())
+
+    def _proxima(self, soup, url, term, page):
+        link = soup.select_one('a[rel~=next], a.next, a.s-pagination-next, '
+                               'a[aria-label*="próxima" i], .andes-pagination__button--next a, '
+                               'a[data-testid="pagination-next"]')
+        if not link or not link.get("href"):
+            return None
+        url = urljoin(url, str(link["href"]))
+        if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
+            return None
+        return url
 
     def _ler_pagina(self, session, url):
         response = session.get(url, timeout=30)

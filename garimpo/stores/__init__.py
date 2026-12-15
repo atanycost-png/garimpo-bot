@@ -6,11 +6,14 @@ from .dooca import DoocaStore
 from .fbits import FbitsStore
 from .linx import LinxStore
 from .nuvemshop import NuvemshopStore
+from .tray import Tray
 from .vtex import VtexStore, Waz
 
 # Uma loja nova = um objeto/módulo com fetch(session, termo, max_pages) -> list[Offer]
 # (e, opcionalmente, fetch_product(session, codigo))
 STORES: dict[str, Any] = {
+    "ciapc": Tray("ciapc", "CiaPC", "ppqeeyus"),
+    "mainfostore": Tray("mainfostore", "MA Infostore", "6fhpdcrl"),
     "powertec": Powertec("powertec", "Powertec Gaming", "powertecgaming.com.br",
                          "/catalogsearch/result/?q={q}", "form.product-item, div.product-item"),
     "amazon": Amazon("amazon", "Amazon", "www.amazon.com.br",
