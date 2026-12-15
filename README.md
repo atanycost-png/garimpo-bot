@@ -147,6 +147,15 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 - Para acompanhar a nova fonte, acrescente `boletando` à lista `fontes` do radar do produto. Não entra automaticamente em `todas`. Publicações de até 96 horas, com cupom quando disponível. Só a marca explícita de expiração encerra um registro; ausência na busca não prova esgotamento.
 - `scripts/teste-p36.py` usa o YAML indicado por `CONFIG` com termos em `buscas.amazon` por produto para comparação. Não grava observações nem envia mensagens. `ssd`, `monitor` e `smartphone` são controles, não produtos novos no cadastro.
 
+### Comparadores opcionais do radar
+
+Acrescente `setupbarato` e/ou `promotech` às `fontes` do radar de cada produto. Não fazem parte de `todas`. Para consultar sem salvar: `python -m garimpo descobrir setupbarato 5700x3d` ou `python -m garimpo descobrir promotech "rtx 5060 ti" --gpu "RTX 5060 Ti" --vram 16`.
+
+- SetupBarato: primeira página, loja identificada, valor anunciado atual, disponibilidade explícita e coleta há no máximo 24 horas (horário de Brasília). Não usa mínimos históricos nem parcelamento. O horário de coleta não vira data de publicação.
+- Promotech: primeira página, no máximo um detalhe por consulta (menor preço encontrado após termo e filtro de GPU/VRAM). Exige título, URL canônica, BRL, disponibilidade e preço coincidentes com o modelo e a loja à vista. Data de atualização não confirmada. Os filtros restantes do radar ainda podem rejeitar o modelo; não há busca do segundo colocado.
+- Os links levam ao comparador. Os resultados não confirmam estoque ou vendedor na loja, não entram nas estatísticas diretas e podem repetir o mesmo produto entre fontes. Falhas HTTP 403/429/503 suspendem apenas o comparador afetado por 30 minutos no processo do radar. Uma busca sem estrutura reconhecida é inconclusiva.
+- `scripts/teste-p387.py` usa um YAML temporário com apenas essas duas fontes no radar, SQLite descartável e Telegram simulado. Verifique a saúde individual das consultas além da integridade do banco.
+
 ### Consultas simultâneas entre lojas
 
 A coleta direta aceita `lojas_simultaneas: 1` (padrão sequencial), `2` ou `3` em `geral`. Só as consultas de lojas distintas do mesmo produto podem se sobrepor. Os produtos continuam em sequência, com pausas por loja, SQLite e alertas na thread principal. Para voltar ao modo sequencial, remova a opção. O perfil P3.7.1 é exclusivo do modo sequencial.
