@@ -152,7 +152,10 @@ class Product:
         seller = offer.seller.lower()
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
             return False
-        name = offer.name
+        return self.matches_title(offer.name)
+
+    def matches_title(self, name: str) -> bool:
+        """Somente filtros de título; não confirma estoque, vendedor ou preço."""
         if self.ram and not ram_matches(name, self.ram):
             return False
         if self.cpu and not cpu_matches(name, self.cpu):
