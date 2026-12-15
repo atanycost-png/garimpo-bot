@@ -139,6 +139,9 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 
 ## P3.6 — fontes opcionais em teste
 
+- `hardstore` em `buscas`: apenas produtos com indicação de estoque e preço à vista. Encomendas e esgotados ficam fora. O valor de uma parcela não confirma o total do cartão.
+- `scripts/teste-p364.py` testa Hardstore, MA Infostore, CiaPC, detalhe seletivo Amazon, Boletando e Hardware Barato para CPU com uma cópia temporária do YAML indicado por `CONFIG` (requer termos Amazon e radar por produto). Usa SQLite descartável, entrega simulada e mostra a duração da coleta direta.
+
 - `ciapc` (CiaPC) e `mainfostore` (MA Infostore) em `buscas`: informe os termos como nas outras lojas. O preço anunciado entra apenas na referência à vista. Parcelas com juros não são usadas. Confirme pagamento e frete na loja.
 - `python -m garimpo descobrir boletando monitor`: consulta a primeira página pública do Boletando. O link abre a publicação, não a página de compra. O nome da loja é o informado pelo agregador, não uma verificação do vendedor.
 - Para acompanhar a nova fonte, acrescente `boletando` à lista `fontes` do radar do produto. Não entra automaticamente em `todas`. Publicações de até 96 horas, com cupom quando disponível. Só a marca explícita de expiração encerra um registro; ausência na busca não prova esgotamento.
