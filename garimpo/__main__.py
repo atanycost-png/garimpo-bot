@@ -83,6 +83,8 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
             sys.exit(f"config.yaml: {e}")
         produtos.append(p)
     geral = cfg.get("geral") or {}
+    if type(geral.get("amazon_detalhes", False)) is not bool:
+        sys.exit("geral.amazon_detalhes: use true ou false")
     if "radar" in cfg:
         geral["radar"] = cfg["radar"]
     if herdadas:
@@ -210,7 +212,46 @@ class Garimpo:
                 estado = "ok" if loja in com_resultado else "vazio"
             self.db.registrar_saude(produto.key, loja, estado, motivo)
         self.lojas_ok.difference_update(erros)
+        self._detalhar_amazon(produto, vistos)
         return list(vistos.values())
+
+    def _detalhar_amazon(self, p: Product, vistos: dict[tuple[str, str], Offer]) -> None:
+        """Reserva por produto. Nunca reutiliza preço ou vendedor de outra rodada."""
+        if not self.geral.get("amazon_detalhes") or "amazon" not in self.lojas_ok:
+            return
+        if not p.buscas.get("amazon") or p.codigos.get("amazon"):
+            return  # URLs individuais já têm sua própria consulta.
+        alvo = min((o for o in vistos.values() if o.store == "amazon"),
+                   key=lambda o: (o.price_avista, o.code), default=None)
+        if alvo is None:
+            return
+        chave = "amazon_detalhes:" + p.key
+        agora = time.time()
+        if agora < float(self.db.get_meta(chave) or 0):
+            return
+        self.db.set_meta(chave, str(agora + 900))
+        try:
+            detalhes = get_store("amazon").fetch_product(self.session, alvo.code)
+        except (ErroCatalogo, requests.RequestException) as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if is_block(exc):
+                self._falhou("amazon", ErroCatalogo("página bloqueada no detalhe Amazon"))
+            log.info("[%s] Amazon %s: detalhe não confirmado (%s); mantendo apenas a busca",
+                     p.key, alvo.code, status or type(exc).__name__)
+            return
+        chave_item = (alvo.store, alvo.code)
+        if not detalhes:
+            vistos.pop(chave_item)
+            return
+        item = detalhes[0]
+        if (item.store, item.code) != chave_item:
+            return
+        if not p.matches(item):
+            vistos.pop(chave_item)
+            return
+        vistos[chave_item] = item
+        log.info("[%s] Amazon %s: detalhe atualizado; cartão confirmado: %s",
+                 p.key, alvo.code, not item.so_pix)
 
     def _ok(self, loja: str) -> None:
         if self.falhas.get(loja, 0) >= FALHAS_PARA_AVISAR:
@@ -261,7 +302,10 @@ class Garimpo:
                 nivel = level(o, lim)
                 if not nivel:
                     # subiu acima do teto: se voltar a cair, avisa de novo
-                    self.db.clear_alerts(p.key, o.store, o.code)
+                    if o.store == "amazon" and o.so_pix and self.geral.get("amazon_detalhes"):
+                        self.db.clear_alerts_avista(p.key, o.store, o.code)
+                    else:
+                        self.db.clear_alerts(p.key, o.store, o.code)
                     continue
                 if nivel == "teto" and not self.geral.get("alertar_teto", True):
                     continue
