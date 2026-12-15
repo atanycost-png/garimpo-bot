@@ -394,6 +394,10 @@ class Garimpo:
              else f"💳 {brl(o.price_parcelado)} parcelado  |  💸 {brl(o.price_avista)} à vista"),
             f"🏪 {html.escape(o.store)} — {vendedor}",
         ]
+        if o.envio_estimado:
+            linhas.append(f"🟡 Envio estimado {html.escape(o.envio_estimado)} (não é pronta entrega confirmada)")
+        if o.importacao:
+            linhas.append("🌎 A página indica tributos de importação incluídos.")
         if o.promo:
             linhas.append(f"⚡ Oferta: {html.escape(o.promo)}")
         if o.openbox:

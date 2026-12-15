@@ -21,6 +21,9 @@ class Offer:
     openbox: bool = False   # produto aberto / vitrine
     so_pix: bool = False    # a loja só informa o preço no PIX (price_parcelado = price_avista)
 
+    envio_estimado: str | None = None
+    importacao: bool = False
+
     @property
     def preco_ref(self) -> float:
         """Preço usado para ordenar e comparar alertas do mesmo item."""

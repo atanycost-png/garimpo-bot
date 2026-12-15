@@ -153,6 +153,8 @@ A coleta direta aceita `lojas_simultaneas: 1` (padrão sequencial), `2` ou `3` e
 
 ### Amazon: consulta seletiva opcional
 
+Na página individual, “Estimativa de envio de X a Y dias” não significa pronta entrega. Para aceitar esse prazo, o coletor exige um preço principal, vendedor identificado, ASIN correspondente e opção de compra habilitada no formulário da oferta. Apenas lê o HTML, sem acionar o carrinho. O alerta identifica o prazo de **envio**, não de entrega, e informa tributos de importação incluídos somente quando explícitos. O parcelamento continua exigindo um plano sem juros e total confirmado. As buscas sem detalhe não reutilizam prazos antigos.
+
 Para ativar os detalhes da Amazon, adicione `amazon_detalhes: true` ao bloco `geral` existente. O intervalo das buscas por termo não muda. Após uma busca completa, a oferta Amazon de menor preço que já passou nos filtros recebe uma consulta individual, no máximo uma vez por produto a cada 15 minutos. A tentativa é registrada no SQLite antes da requisição. O próximo detalhe ocorre na primeira rodada elegível após o intervalo, não em um relógio independente.
 
 - Produtos com códigos ou URLs fixas da Amazon mantêm as consultas explícitas, sem consulta seletiva adicional. A opção não descobre vendedor em resultados previamente rejeitados por `vendedores: oficial`.
