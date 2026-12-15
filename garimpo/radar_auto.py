@@ -55,16 +55,23 @@ def rotulo(fonte, loja, termo, gpu, vram):
     return f"{origem} | {nome}"
 
 
-def saude_radar(db):
+def saude_radar(db, *, radar=None):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='radar_saude'").fetchone():
         return []
+    ativas = regras.consultas(radar.buscas) if radar and radar.ativo else {}
     resultado = []
     for chave, ts, sucesso, estado, n, falhas in db.execute(
             "SELECT * FROM radar_saude ORDER BY falhas DESC, tentativa DESC, consulta"):
-        nome = rotulo(*json.loads(chave))
+        consulta = tuple(json.loads(chave))
+        nome = rotulo(*consulta)
         total = quantidade(n, "oferta") if n is not None else "—"
         linha = (f"{nome} | {estado} | {total} | falhas={falhas} | "
                  f"tentativa={_hora(ts)} | sucesso={_hora(sucesso) if sucesso else 'nunca'}")
+        if radar is not None:
+            linha = "Radar | " + linha
+            if consulta not in ativas:
+                linha = "Inativa | " + linha
+                falhas = 0
         resultado.append((falhas, linha))
     return resultado
 
@@ -111,6 +118,7 @@ class Radar:
         if type(self.dias) is not int or not 1 <= self.dias <= 36500:
             raise SystemExit("radar.historico_dias: use um inteiro de 1 a 36500")
         self.ultima_limpeza = None
+        self.pausa_promobit: dict[str, tuple[float, int]] = {}
         minutos = cfg.get("intervalo_minutos", 15)
         percentual = cfg.get("queda_minima_percentual", 3)
         if type(minutos) is not int or not 1 <= minutos <= 1440:
@@ -176,6 +184,8 @@ class Radar:
             paginas = {}
             for chave_consulta, (termo, filtro, grupo) in regras.consultas(self.buscas).items():
                 fonte, loja = chave_consulta[:2]
+                if fonte == "Promobit" and time.monotonic() < self.pausa_promobit.get(loja, (0, 0))[0]:
+                    continue
                 chave = json.dumps(chave_consulta)
                 try:
                     itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro, paginas=paginas)
@@ -189,6 +199,16 @@ class Radar:
                 registrar_saude(db, chave, len(itens))
                 log.info("Radar %s: %s", rotulo(*chave_consulta), quantidade(len(itens), "candidato"))
                 lotes[chave] = ([(item, correspondencias[item]) for item in itens], fim)
+            # A página é compartilhada. Contar um bloqueio por loja, não por termo.
+            for loja, pagina in paginas.items():
+                status = getattr(getattr(pagina, "response", None), "status_code", None)
+                if status in (403, 429, 503):
+                    anterior = self.pausa_promobit.get(loja, (0, 0))[1]
+                    pausa = min(3600, max(1800, anterior * 2))
+                    self.pausa_promobit[loja] = (time.monotonic() + pausa, pausa)
+                    log.warning("Promobit/%s: HTTP %s, pausa de %d min", loja, status, pausa // 60)
+                elif not isinstance(pagina, Exception):
+                    self.pausa_promobit.pop(loja, None)
             self.processar(db, lotes, tg)
             hoje = time.strftime("%Y-%m-%d")
             if not simular and self.ultima_limpeza != hoje:

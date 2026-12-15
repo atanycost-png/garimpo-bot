@@ -5,6 +5,7 @@ import time
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import quote_plus, urljoin, urlsplit
 
+from requests import RequestException
 from bs4 import BeautifulSoup
 
 from ..models import Offer
@@ -52,6 +53,18 @@ class ErroCatalogo(ValueError):
     """Diagnóstico seguro para persistência: nunca inclui HTML, cookies ou URL."""
 
 
+class FalhaPagina(ErroCatalogo):
+    """Uma falha não invalida as ofertas já lidas nem confirma ausências."""
+
+    def __init__(self, pagina, erro, ofertas):
+        self.response = getattr(erro, "response", None)
+        detalhe = str(erro) if isinstance(erro, ErroCatalogo) else type(erro).__name__
+        if self.response is not None:
+            detalhe = f"HTTP {self.response.status_code}"
+        super().__init__(f"página {pagina}: {detalhe}")
+        self.ofertas = ofertas
+
+
 class Catalogo:
     def __init__(self, key, label, host, path, cards):
         self.key = key
@@ -70,29 +83,12 @@ class Catalogo:
         for page in range(1, max_pages + 1):
             if page > 1:
                 time.sleep(delay)
-            response = session.get(url, timeout=30)
-            response.raise_for_status()
-            soup = BeautifulSoup(response.text, "html.parser")
-            cards = soup.select(self.cards)
-            if self.key == "amazon":
-                status = getattr(response, "status_code", 200)
-                if (re.search(r"robot check|verificação|captcha|just a moment", text(soup.title), re.I)
-                        or soup.select_one('form[action*="validateCaptcha"], #captchacharacters')):
-                    raise ErroCatalogo(f"Amazon: página bloqueada por verificação (HTTP {status})")
-            if not cards and re.search(r"nenhum resultado|não encontramos resultados|"
-                                       r"não retornou resultados|não há anúncios|nenhum produto encontrado",
-                                       text(soup), re.I):
+            try:
+                items, soup = self._ler_pagina(session, url)
+            except (ErroCatalogo, RequestException) as exc:
+                raise FalhaPagina(page, exc, list(offers.values())) from None
+            if soup is None:
                 break
-            items = [o for card in cards if (o := self.parse_card(card))]
-            # A Powertec troca o formulário por uma div sem preço quando esgota.
-            sold_out = self.key == "powertec" and cards and all(
-                "fora de estoque" in text(card).lower() for card in cards
-            )
-            if not items and not sold_out:
-                if self.key == "amazon":
-                    detalhe = f"{len(cards)} cards sem preço ou identificação válida" if cards else "sem cards reconhecidos"
-                    raise ErroCatalogo(f"Amazon: {detalhe} (HTTP {status})")
-                raise ValueError(f"{self.label}: página bloqueada ou layout mudou")
             before = len(offers)
             offers.update((o.code, o) for o in items)
             if items and len(offers) == before:
@@ -106,6 +102,32 @@ class Catalogo:
             if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
                 break
         return list(offers.values())
+
+    def _ler_pagina(self, session, url):
+        response = session.get(url, timeout=30)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        cards = soup.select(self.cards)
+        if self.key == "amazon":
+            status = getattr(response, "status_code", 200)
+            if (re.search(r"robot check|verificação|captcha|just a moment", text(soup.title), re.I)
+                    or soup.select_one('form[action*="validateCaptcha"], #captchacharacters')):
+                raise ErroCatalogo(f"Amazon: página bloqueada por verificação (HTTP {status})")
+        if not cards and re.search(r"nenhum resultado|não encontramos resultados|"
+                                   r"não retornou resultados|não há anúncios|nenhum produto encontrado",
+                                   text(soup), re.I):
+            return [], None
+        items = [o for card in cards if (o := self.parse_card(card))]
+        # A Powertec troca o formulário por uma div sem preço quando esgota.
+        sold_out = self.key == "powertec" and cards and all(
+            "fora de estoque" in text(card).lower() for card in cards
+        )
+        if not items and not sold_out:
+            if self.key == "amazon":
+                detalhe = f"{len(cards)} cards sem preço ou identificação válida" if cards else "sem cards reconhecidos"
+                raise ErroCatalogo(f"Amazon: {detalhe} (HTTP {status})")
+            raise ErroCatalogo(f"{self.label}: página bloqueada ou layout mudou")
+        return items, soup
 
     def parse_card(self, card):
         official = self.key == "powertec"

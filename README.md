@@ -139,6 +139,13 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 
 ## Saúde das lojas
 
+No painel consolidado `python -m garimpo saude`, `Inativa` identifica uma consulta fora da configuração atual. Seu histórico permanece no banco e não aumenta o total de falhas recorrentes. A identificação direta é por loja e produto, não por termo.
+
+- Na busca da Amazon e da Powertec, se uma página posterior falhar, o monitor aproveita as ofertas válidas anteriores, indica a página no diagnóstico e registra `parcial`. A ausência de um item não rearma seu alerta durante essa coleta.
+- A Amazon também recebe pausa progressiva após três falhas consecutivas de paginação ou catálogo na loja. Bloqueios explícitos continuam com pausa imediata.
+- No radar automático, HTTP 403/429/503 no Promobit pausa apenas a loja afetada por 30 minutos, depois 60 em caso de novo bloqueio. A pausa é em memória e não conta como tentativa. Após uma leitura bem-sucedida o intervalo volta ao normal.
+- No Hardware Barato, a mensagem explícita de ausência de ofertas conta como vazio. Preços da tabela histórica não são anúncios ativos.
+
 `python -m garimpo saude` consulta o SQLite sem fazer buscas nem enviar mensagens. `once` e `run` atualizam uma linha por loja e produto; `testar` não altera o painel. O comando mostra a última tentativa e o último sucesso completo (hora local), o motivo da última falha quando aplicável, o total de coletas com falha e a sequência atual. Os dados persistem entre reinícios, inclusive para produtos que já saíram da configuração.
 
 - `ok`: todas as consultas responderam e houve resultados antes dos filtros.

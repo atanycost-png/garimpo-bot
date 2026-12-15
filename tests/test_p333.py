@@ -84,6 +84,8 @@ class Painel(unittest.TestCase):
         self.g.talvez_resumo()
         self.assertFalse(self.g.db.get_meta("ultimo_resumo"))
     def test_saude_junta_falhas(self):
+        from garimpo.models import Product
+        self.g.produtos = [Product("cpu", "CPU", [], buscas={"kabum": ["cpu"]})]
         for _ in range(2):
             self.g.db.registrar_saude("cpu", "kabum", "erro", "HTTP 503")
             with patch("garimpo.descoberta.hardwarebarato", side_effect=ValueError("layout")):
