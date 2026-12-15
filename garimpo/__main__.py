@@ -413,13 +413,17 @@ class Garimpo:
             return time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(ts)) if ts is not None else "nunca"
 
         from .radar_auto import saude_radar
-        linhas = [(n, "Radar | " + texto) for n, texto in saude_radar(self.db.conn)]
+        linhas = saude_radar(self.db.conn, radar=self.radar)
+        ativas = {(p.key, loja) for p in self.produtos for loja in set(p.buscas) | set(p.codigos)}
         for row in self.db.saude():
             motivo = f" ({row['motivo']})" if row["motivo"] else ""
             texto = (f"Direto | {row['loja']} / {row['produto']}: {row['estado']}{motivo} | "
                      f"tentativa: {data(row['tentativa'])} | sucesso: {data(row['sucesso'])} | "
                      f"falhas: {row['falhas']} ({row['consecutivas']} seguidas)")
-            linhas.append((row["consecutivas"], texto))
+            if (row["produto"], row["loja"]) in ativas:
+                linhas.append((row["consecutivas"], texto))
+            else:
+                linhas.append((0, "Inativa | " + texto))
         if not linhas:
             print("Sem coletas registradas. Execute once ou run.")
             return

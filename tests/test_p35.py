@@ -98,3 +98,49 @@ class Resiliencia(unittest.TestCase):
         for html in (historico, '<script>' + vazio + '</script>', vazio + '<table data-slot="table"><tbody><tr><td>?</td></tr></tbody></table>'):
             with patch('requests.get', return_value=pagina(html)), self.assertRaises(ValueError):
                 hardwarebarato(slug, {})
+
+    def test_promobit_pausa_por_loja_e_retorna(self, sleep):
+        import tempfile
+        import sqlite3
+        from garimpo.radar_auto import Radar
+        with tempfile.TemporaryDirectory() as tmp:
+            path = tmp + '/radar.db'
+            cfg = dict(ativo=True, intervalo_minutos=15, buscas=[
+                dict(loja=loja, termo=t)
+                for loja in ('pichau', 'terabyte') for t in ('ssd', 'gpu')])
+            radar = Radar(cfg, path, {})
+            falha = requests.HTTPError(response=pagina('', 403))
+            with patch('garimpo.descoberta._pagina_promobit', side_effect=[falha, [], [], [], []]) as get, \
+                    patch('time.monotonic', return_value=100) as hora:
+                radar.rodada(simular=True)
+                hora.return_value += 900
+                radar.rodada(simular=True)
+                self.assertEqual([a.args[0] for a in get.call_args_list], ['pichau','terabyte','terabyte'])
+                db = sqlite3.connect(path)
+                self.addCleanup(db.close)
+                self.assertEqual(db.execute('select sum(falhas) from radar_saude').fetchone()[0], 2)
+                hora.return_value += 900
+                radar.rodada(simular=True)
+                self.assertEqual(get.call_count, 5)
+                self.assertEqual(db.execute('select sum(falhas) from radar_saude').fetchone()[0], 0)
+
+    def test_saude_identifica_consulta_desativada_sem_apagar(self, sleep):
+        for _ in range(2):
+            self.g.db.registrar_saude('ssd', 'kabum', 'erro', 'HTTP 503')
+        with patch('builtins.print') as out:
+            self.g.print_saude()
+        self.assertIn('0 falhas recorrentes', str(out.call_args_list))
+        self.assertIn('Inativa | Direto | kabum / ssd', str(out.call_args_list))
+        self.assertEqual(self.g.db.saude()[0]['consecutivas'], 2)
+
+    def test_saude_radar_inativo(self, sleep):
+        from garimpo.radar_auto import AUTO, SCHEMA, registrar_saude
+        db = self.g.db.conn
+        db.executescript(SCHEMA + AUTO)
+        for _ in range(2):
+            registrar_saude(db, '["Zoom", "magalu", "antigo", null, null]', erro='HTTP 503')
+        self.g.radar.ativo = False
+        with patch('builtins.print') as out:
+            self.g.print_saude()
+        self.assertIn('0 falhas recorrentes', str(out.call_args_list))
+        self.assertIn('Inativa | Radar | Zoom/magalu', str(out.call_args_list))
