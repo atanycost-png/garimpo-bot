@@ -280,7 +280,12 @@ def hardwarebarato(slug, headers):
     resp.raise_for_status()
     if resp.is_redirect is True:
         raise ValueError("Hardware Barato: página redirecionada")
-    rows = BeautifulSoup(resp.text, "html.parser").select('table[data-slot="table"] tbody tr')
+    soup = BeautifulSoup(resp.text, "html.parser")
+    rows = soup.select('table[data-slot="table"] tbody tr')
+    # A tabela histórica continua presente mesmo sem ofertas atuais.
+    if not rows and any(h.get_text(" ", strip=True) == "Sem ofertas ativas no momento"
+                        for h in soup.select("h2")):
+        return []
     candidatos = {}
     reconhecidas = 0
     curtos = 0

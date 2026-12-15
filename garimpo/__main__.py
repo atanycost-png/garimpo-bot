@@ -221,12 +221,14 @@ class Garimpo:
     def _falhou(self, loja: str, erro: Exception) -> None:
         n = self.falhas.get(loja, 0) + 1
         self.falhas[loja] = n
-        if is_block(erro):
+        bloqueada = is_block(erro)
+        if bloqueada or (loja == "amazon" and isinstance(erro, FalhaPagina) and n >= 3):
             b = self.bloqueios.get(loja, 0) + 1
             self.bloqueios[loja] = b
-            pausa = min(60, PAUSA_BLOQUEIO_MIN * 2 ** (b - 1))
+            pausa = min(60, PAUSA_BLOQUEIO_MIN * 2 ** min(b - 1, 4))
             self.pausada_ate[loja] = time.time() + pausa * 60
-            log.warning("Loja %s bloqueou (%s). Pausando %d min.", loja, erro, pausa)
+            motivo = "bloqueou" if bloqueada else "com falhas repetidas"
+            log.warning("Loja %s %s (%s). Pausando %d min.", loja, motivo, erro, pausa)
         else:
             log.error("Erro na loja %s (%d seguidas): %s", loja, n, erro)
         if n == FALHAS_PARA_AVISAR:

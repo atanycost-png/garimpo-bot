@@ -75,3 +75,26 @@ class Resiliencia(unittest.TestCase):
             self.assertEqual(self.g.coletar(self.p), [])
             row, = self.g.db.saude()
             self.assertEqual((row['estado'], row['motivo']), ('bloqueado', 'página 1: HTTP 503'))
+
+    def test_pausa_por_catalogo_invalido_e_recuperacao(self, sleep):
+        g = self.g
+        with patch.object(g.session, 'get', side_effect=[pagina('inesperado') for _ in range(3)] + [pagina(CARD)]) as get:
+            for _ in range(3):
+                g.coletar(self.p)
+            self.assertIn('amazon', g.pausada_ate)
+            g.coletar(self.p)
+            self.assertEqual(get.call_count, 3)
+            g.pausada_ate['amazon'] = 0
+            self.assertEqual(len(g.coletar(self.p)), 1)
+            self.assertEqual((g.falhas['amazon'], g.bloqueios['amazon']), (0, 0))
+
+    def test_hardware_barato_sem_ofertas_nao_importa_historico(self, sleep):
+        from garimpo.descoberta import hardwarebarato
+        vazio = '<h2>Sem ofertas ativas no momento</h2><p>Esta página continua monitorando Ryzen 7 5700X3D</p>'
+        historico = '<table><tbody><tr><td>Histórico de preços R$ 900,00</td></tr></tbody></table>'
+        slug = 'processadores/ryzen-7-5700x3d'
+        with patch('requests.get', return_value=pagina(vazio + historico)):
+            self.assertEqual(hardwarebarato(slug, {}), [])
+        for html in (historico, '<script>' + vazio + '</script>', vazio + '<table data-slot="table"><tbody><tr><td>?</td></tr></tbody></table>'):
+            with patch('requests.get', return_value=pagina(html)), self.assertRaises(ValueError):
+                hardwarebarato(slug, {})
