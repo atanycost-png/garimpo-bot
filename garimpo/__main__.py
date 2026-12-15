@@ -14,6 +14,9 @@ Uso:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+
 import html
 import json
 import logging
@@ -83,6 +86,9 @@ def load_config(path: str) -> tuple[dict, list[Product]]:
             sys.exit(f"config.yaml: {e}")
         produtos.append(p)
     geral = cfg.get("geral") or {}
+    limite = geral.get("lojas_simultaneas", 1)
+    if type(limite) is not int or not 1 <= limite <= 3:
+        sys.exit("geral.lojas_simultaneas: use 1, 2 ou 3")
     if type(geral.get("amazon_detalhes", False)) is not bool:
         sys.exit("geral.amazon_detalhes: use true ou false")
     if "radar" in cfg:
@@ -157,19 +163,64 @@ class Garimpo:
         )
 
     # ---------- coleta ----------
+    def _consultas(self, tarefas):
+        """No máximo uma tarefa em voo por loja. Consumir na ordem original."""
+        limite = self.geral.get('lojas_simultaneas', 1)
+
+        def executar(tarefa, sessao):
+            try:
+                ofertas = tarefa(sessao)
+            except Exception as exc:
+                if isinstance(exc, FalhaPagina) and exc.ofertas:
+                    time.sleep(random.uniform(1, 3))
+                return None, exc
+            time.sleep(random.uniform(1, 3))
+            return ofertas, None
+
+        if limite == 1:
+            for loja, tarefa in tarefas:
+                if time.time() >= self.pausada_ate.get(loja, 0):
+                    yield loja, *executar(tarefa, self.session)
+            return
+
+        with ExitStack() as stack:
+            # A Amazon mantém a sessão da consulta de detalhes, após as buscas.
+            sessoes = {'amazon': self.session}
+            filas = {}
+            for loja, tarefa in tarefas:
+                if loja not in sessoes:
+                    sessao = stack.enter_context(requests.Session())
+                    sessao.headers.update(self.session.headers)
+                    sessoes[loja] = sessao
+                filas.setdefault(loja, []).append(tarefa)
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=limite))
+            pendentes = {}
+
+            def agendar(loja):
+                if filas[loja] and time.time() >= self.pausada_ate.get(loja, 0):
+                    pendentes[loja] = pool.submit(executar, filas[loja].pop(0), sessoes[loja])
+
+            for loja in filas:
+                agendar(loja)
+            for loja, _ in tarefas:
+                if loja in pendentes:
+                    yield loja, *pendentes.pop(loja).result()
+                    # O consumidor já aplicou eventual bloqueio na thread principal.
+                    agendar(loja)
+
     def coletar(self, produto: Product) -> list[Offer]:
-        tarefas = []  # (loja, função sem argumentos)
+        tarefas = []  # (loja, função que recebe a sessão)
         paginas = self.geral.get("paginas", 2)
         for loja, termos in produto.buscas.items():
             mod = get_store(loja)
             for termo in termos:
                 if mod:
-                    tarefas.append((loja, lambda m=mod, t=termo: m.fetch(self.session, t, max_pages=paginas)))
+                    tarefas.append((loja, lambda s, m=mod, t=termo: m.fetch(s, t, max_pages=paginas)))
         for loja, codigos in produto.codigos.items():
             mod = get_store(loja)
             for codigo in codigos:
                 if mod and hasattr(mod, "fetch_product"):
-                    tarefas.append((loja, lambda m=mod, c=codigo: m.fetch_product(self.session, c)))
+                    tarefas.append((loja, lambda s, m=mod, c=codigo: m.fetch_product(s, c)))
         for loja in set(produto.buscas) | set(produto.codigos):
             if get_store(loja) is None:
                 log.warning("Loja '%s' ainda não implementada, ignorando", loja)
@@ -178,12 +229,8 @@ class Garimpo:
         erros: dict[str, Exception] = {}
         com_resultado: set[str] = set()
         self.lojas_ok: set[str] = set()  # lojas que responderam em TODAS as consultas deste produto
-        for loja, tarefa in tarefas:
-            if time.time() < self.pausada_ate.get(loja, 0):
-                continue
-            try:
-                ofertas = tarefa()
-            except Exception as e:  # noqa: BLE001
+        for loja, ofertas, e in self._consultas(tarefas):
+            if e is not None:
                 self._falhou(loja, e)
                 erros[loja] = e
                 if not isinstance(e, FalhaPagina) or not e.ofertas:
@@ -195,7 +242,6 @@ class Garimpo:
             for o in ofertas:
                 if produto.matches(o):
                     vistos[(o.store, o.code)] = o
-            time.sleep(random.uniform(1, 3))
         for loja in self.lojas_ok | erros.keys():
             erro = erros.get(loja)
             motivo = None

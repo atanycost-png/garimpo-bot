@@ -147,9 +147,13 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 - Para acompanhar a nova fonte, acrescente `boletando` à lista `fontes` do radar do produto. Não entra automaticamente em `todas`. Publicações de até 96 horas, com cupom quando disponível. Só a marca explícita de expiração encerra um registro; ausência na busca não prova esgotamento.
 - `scripts/teste-p36.py` usa o YAML indicado por `CONFIG` com termos em `buscas.amazon` por produto para comparação. Não grava observações nem envia mensagens. `ssd`, `monitor` e `smartphone` são controles, não produtos novos no cadastro.
 
+### Consultas simultâneas entre lojas
+
+A coleta direta aceita `lojas_simultaneas: 1` (padrão sequencial), `2` ou `3` em `geral`. Só as consultas de lojas distintas do mesmo produto podem se sobrepor. Os produtos continuam em sequência, com pausas por loja, SQLite e alertas na thread principal. Para voltar ao modo sequencial, remova a opção. O perfil P3.7.1 é exclusivo do modo sequencial.
+
 ### Amazon: consulta seletiva opcional
 
-Para ativar, adicione `amazon_detalhes: true` ao bloco `geral` existente. O intervalo das buscas por termo não muda. Após uma busca completa, a oferta Amazon de menor preço que já passou nos filtros recebe uma consulta individual, no máximo uma vez por produto a cada 15 minutos. A tentativa é registrada no SQLite antes da requisição. O próximo detalhe ocorre na primeira rodada elegível após o intervalo, não em um relógio independente.
+Para ativar os detalhes da Amazon, adicione `amazon_detalhes: true` ao bloco `geral` existente. O intervalo das buscas por termo não muda. Após uma busca completa, a oferta Amazon de menor preço que já passou nos filtros recebe uma consulta individual, no máximo uma vez por produto a cada 15 minutos. A tentativa é registrada no SQLite antes da requisição. O próximo detalhe ocorre na primeira rodada elegível após o intervalo, não em um relógio independente.
 
 - Produtos com códigos ou URLs fixas da Amazon mantêm as consultas explícitas, sem consulta seletiva adicional. A opção não descobre vendedor em resultados previamente rejeitados por `vendedores: oficial`.
 - Se a página não confirmar preço ou estoque, permanece o resultado da busca, sem inferir cartão ou vendedor. Esgotamento explícito ou reprovação nos filtros retira a oferta daquela rodada. O painel de saúde da busca não confirma o sucesso da página individual; confira o log de detalhe.

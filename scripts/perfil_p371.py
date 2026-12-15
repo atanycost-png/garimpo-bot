@@ -32,6 +32,8 @@ class Perfil:
 def instrumentar(original):
     @wraps(original)
     def rodada(g):
+        if g.geral.get('lojas_simultaneas', 1) != 1:
+            raise ValueError('Perfil P3.7.1 requer coleta sequencial')
         p = Perfil()
         produto = ''
         with ExitStack() as stack:
