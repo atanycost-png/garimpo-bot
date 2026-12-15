@@ -140,6 +140,12 @@ class DB:
         )
         self.conn.commit()
 
+    def clear_alerts_avista(self, produto: str, loja: str, codigo: str) -> None:
+        # Sem informação de cartão, não concluir que saiu da faixa parcelada.
+        with self.conn:
+            self.conn.execute("""DELETE FROM alertas WHERE produto=? AND loja=? AND codigo=?
+                                 AND nivel IN ('alvo:avista','teto:avista')""", (produto, loja, codigo))
+
     def clear_alerts(self, produto: str, loja: str, codigo: str) -> None:
         self.conn.execute(
             "DELETE FROM alertas WHERE produto=? AND loja=? AND codigo=?", (produto, loja, codigo)

@@ -93,15 +93,21 @@ class Catalogo:
             offers.update((o.code, o) for o in items)
             if items and len(offers) == before:
                 break
-            link = soup.select_one('a[rel~=next], a.next, a.s-pagination-next, '
-                                   'a[aria-label*="próxima" i], .andes-pagination__button--next a, '
-                                   'a[data-testid="pagination-next"]')
-            if not link or not link.get("href"):
-                break
-            url = urljoin(url, str(link["href"]))
-            if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
+            url = self._proxima(soup, url, term, page)
+            if not url:
                 break
         return list(offers.values())
+
+    def _proxima(self, soup, url, term, page):
+        link = soup.select_one('a[rel~=next], a.next, a.s-pagination-next, '
+                               'a[aria-label*="próxima" i], .andes-pagination__button--next a, '
+                               'a[data-testid="pagination-next"]')
+        if not link or not link.get("href"):
+            return None
+        url = urljoin(url, str(link["href"]))
+        if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
+            return None
+        return url
 
     def _ler_pagina(self, session, url):
         response = session.get(url, timeout=30)
@@ -195,6 +201,39 @@ class Powertec(Catalogo):
                       self.label, True, pix, regular or pix, True, so_pix=not regular,
                       openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine\b", name, re.I)))]
 
+def _vendedor_amazon(soup):
+    blocos = soup.select('#merchantInfoFeature_feature_div')
+    if len(blocos) == 1 and re.match(r'^(?:Vendido por|Enviado\s*/\s*Vendido)\b', text(blocos[0]), re.I):
+        nomes = {text(x) for x in blocos[0].select('.offer-display-feature-text-message, #sellerProfileTriggerId') if text(x)}
+        if len(nomes) == 1:
+            nome = nomes.pop()
+            oficial = nome.casefold() == 'amazon.com.br' and not blocos[0].select_one('#sellerProfileTriggerId')
+            return nome, oficial
+    return 'Vendedor não informado', False
+
+
+def _cartao_amazon(soup, avista):
+    # Somente o resumo principal; tabelas de outros meios de pagamento não valem.
+    blocos = soup.select('#installmentCalculatorCentral_feature_div')
+    if len(blocos) != 1:
+        return None
+    totais = blocos[0].select(':scope > .highlight-total-line-desktop')
+    if len(totais) != 1:
+        return None
+    linha = text(totais[0].find_previous_sibling())
+    moeda = r'((?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+),[0-9]{2})'
+    plano = re.fullmatch(r'([2-9]|[1-9][0-9])x de R\$\s*' + moeda + r' sem juros', linha, re.I)
+    resumo = re.fullmatch(r'\(total parcelado R\$\s*' + moeda + r'\)', text(totais[0]), re.I)
+    if not plano or not resumo:
+        return None
+    total = Decimal(resumo[1].replace('.', '').replace(',', '.'))
+    parcela = Decimal(plano[2].replace('.', '').replace(',', '.'))
+    # O arredondamento da parcela pode variar. Nunca usar o produto como preço.
+    if total < Decimal(str(avista)) or abs(total - parcela * int(plano[1])) > Decimal('1.00'):
+        return None
+    return float(total)
+
+
 class Amazon(Catalogo):
     def fetch_product(self, session, code):
         if not re.fullmatch(r"[A-Z0-9]{10}", str(code)):
@@ -223,6 +262,8 @@ class Amazon(Catalogo):
                 total = float(f"{base}.{text(fracao)}")
         if not total or total <= 0:
             raise ErroCatalogo("Amazon: valor total ausente")
-        return [Offer(self.key, code, name, url, "Vendedor não informado", False,
-                      total, total, True, so_pix=True,
+        vendedor, oficial = _vendedor_amazon(soup)
+        cartao = _cartao_amazon(soup, total)
+        return [Offer(self.key, code, name, url, vendedor, oficial,
+                      total, cartao or total, True, so_pix=cartao is None,
                       openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine", name, re.I)))]

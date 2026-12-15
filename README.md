@@ -137,6 +137,24 @@ Este projeto é para uso pessoal. O intervalo mínimo entre rodadas é de 1 minu
 
 [MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de copyright.
 
+## P3.6 — fontes opcionais em teste
+
+- `hardstore` em `buscas`: apenas produtos com indicação de estoque e preço à vista. Encomendas e esgotados ficam fora. O valor de uma parcela não confirma o total do cartão.
+- `scripts/teste-p364.py` testa Hardstore, MA Infostore, CiaPC, detalhe seletivo Amazon, Boletando e Hardware Barato para CPU com uma cópia temporária do YAML indicado por `CONFIG` (requer termos Amazon e radar por produto). Usa SQLite descartável, entrega simulada e mostra a duração da coleta direta.
+
+- `ciapc` (CiaPC) e `mainfostore` (MA Infostore) em `buscas`: informe os termos como nas outras lojas. O preço anunciado entra apenas na referência à vista. Parcelas com juros não são usadas. Confirme pagamento e frete na loja.
+- `python -m garimpo descobrir boletando monitor`: consulta a primeira página pública do Boletando. O link abre a publicação, não a página de compra. O nome da loja é o informado pelo agregador, não uma verificação do vendedor.
+- Para acompanhar a nova fonte, acrescente `boletando` à lista `fontes` do radar do produto. Não entra automaticamente em `todas`. Publicações de até 96 horas, com cupom quando disponível. Só a marca explícita de expiração encerra um registro; ausência na busca não prova esgotamento.
+- `scripts/teste-p36.py` usa o YAML indicado por `CONFIG` com termos em `buscas.amazon` por produto para comparação. Não grava observações nem envia mensagens. `ssd`, `monitor` e `smartphone` são controles, não produtos novos no cadastro.
+
+### Amazon: consulta seletiva opcional
+
+Para ativar, adicione `amazon_detalhes: true` ao bloco `geral` existente. O intervalo das buscas por termo não muda. Após uma busca completa, a oferta Amazon de menor preço que já passou nos filtros recebe uma consulta individual, no máximo uma vez por produto a cada 15 minutos. A tentativa é registrada no SQLite antes da requisição. O próximo detalhe ocorre na primeira rodada elegível após o intervalo, não em um relógio independente.
+
+- Produtos com códigos ou URLs fixas da Amazon mantêm as consultas explícitas, sem consulta seletiva adicional. A opção não descobre vendedor em resultados previamente rejeitados por `vendedores: oficial`.
+- Se a página não confirmar preço ou estoque, permanece o resultado da busca, sem inferir cartão ou vendedor. Esgotamento explícito ou reprovação nos filtros retira a oferta daquela rodada. O painel de saúde da busca não confirma o sucesso da página individual; confira o log de detalhe.
+- O monitor não reaproveita valores antigos nas buscas intermediárias. A falta de preço parcelado não rearma por si só um alerta do cartão. A oferta mais barata na busca não é necessariamente a mais barata parcelada.
+
 ## Saúde das lojas
 
 No painel consolidado `python -m garimpo saude`, `Inativa` identifica uma consulta fora da configuração atual. Seu histórico permanece no banco e não aumenta o total de falhas recorrentes. A identificação direta é por loja e produto, não por termo.
@@ -159,7 +177,7 @@ A tabela é criada automaticamente sem apagar o histórico. Os contadores são p
 
 Campos **opcionais** em cada produto. As configurações anteriores continuam válidas. `gpu` compara a família, o número e o sufixo (RTX, GTX ou RX); `vram_gb` exige `gpu` e uma capacidade explícita. Uma busca com `gpu: RTX 5060 Ti` e `vram_gb: 16` aceita `RTX5060TI 16GB` e rejeita `RTX 5060 Ti 8GB + 16GB RAM`. O filtro é conservador e baseado no título: se houver modelos conflitantes, capacidades ambíguas ou indícios de kit/PC, pode descartar um anúncio válido. As regras `incluir`, `excluir` e de vendedor continuam valendo. Use `incluir: []` quando não precisar de expressões extras.
 
-`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`), Powertec Gaming (slug de produto na raiz), Amazon Brasil (`/dp/ASIN` ou `/nome/dp/ASIN`) e WAZ (`/slug/p`). Na Amazon só o total exibido é registrado, sem inferir parcelamento; a WAZ deve devolver exatamente o produto solicitado. Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
+`urls` aceita links HTTPS de produto KaBuM (`/produto/ID/...`), Powertec Gaming (slug de produto na raiz), Amazon Brasil (`/dp/ASIN` ou `/nome/dp/ASIN`) e WAZ (`/slug/p`). Na busca por termo da Amazon, o preço anunciado não confirma cartão nem vendedor. Em URLs individuais, o coletor exige ASIN e estoque confirmados, lê o vendedor no bloco de venda (não no de envio) e só registra cartão se o resumo principal informar o total parcelado sem juros. Uma estimativa de envio sozinha não confirma estoque. A WAZ deve devolver exatamente o produto solicitado. Não é um coletor de URLs arbitrárias. Parâmetros de rastreamento e fragmentos são descartados e códigos repetidos são consultados uma vez. Não misture produtos diferentes na mesma chave: o histórico é por chave. Exemplos:
 
 ```yaml
 geral: {paginas: 1}

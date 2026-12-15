@@ -135,7 +135,7 @@ class Radar:
         for regra in self.buscas:
             if (not isinstance(regra, dict) or not isinstance(regra.get("termo"), str)
                     or not descoberta._normalizar(regra["termo"])
-                    or regra.get("loja", "todas") not in ("todas", "hardwarebarato", *descoberta.PROMOBIT)
+                    or regra.get("loja", "todas") not in ("todas", "hardwarebarato", "boletando", *descoberta.PROMOBIT)
                     or not isinstance(regra.get("hardwarebarato", False), bool)
                     or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato",
                                      "incluir", "excluir", "fontes", "alvo", "teto", "cpu", "ram"}):

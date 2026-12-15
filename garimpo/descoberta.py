@@ -348,7 +348,70 @@ def modelo_hb(gpu, memoria):
     return slug
 
 
+def boletando(termo, headers, encerradas):
+    """Uma página de publicações, nunca o destino comercial do anúncio."""
+    if not _normalizar(termo):
+        raise ValueError("informe letras ou números na busca")
+    resp = requests.get("https://boletando.com/", params={"s": termo}, headers=headers,
+                        timeout=30, allow_redirects=False)
+    resp.raise_for_status()
+    if resp.status_code != 200:
+        raise ValueError("Boletando: resposta inesperada")
+    soup = BeautifulSoup(resp.text, "html.parser")
+    cards = soup.select("article.oferta-card")
+    if (not cards and soup.find("h1", string=re.compile(r"Resultados da busca", re.I))
+            and soup.find(string=re.compile(r"^\s*Nenhuma oferta encontrada\.?\s*$", re.I))):
+        return []
+    agora = datetime.now(timezone.utc)
+    candidatos, fim = {}, set()
+    aliases = {"magazineluiza": "magalu", "terabyteshop": "terabyte"}
+    reconhecidos = 0
+    for card in cards:
+        link = card.select_one(".oferta-card-title a[href]")
+        badge = card.select_one(".oferta-card-store-badge[title]")
+        tempo = card.select_one("time[datetime]")
+        if not link or not badge:
+            continue
+        url = str(link["href"])
+        identidade = re.fullmatch(r"https://boletando\.com/[a-z0-9-]+/\?oferta=([0-9]+)", url)
+        loja = _normalizar(str(badge["title"]))
+        loja = aliases.get(loja, loja)
+        nome = " ".join(link.stripped_strings)
+        if not identidade or not loja or not nome:
+            continue
+        codigo = identidade[1]
+        if "expired" in card.get("class", []):
+            fim.add(("Boletando", loja, codigo))
+            reconhecidos += 1
+            continue
+        preco = card.select_one(".oferta-card-price")
+        if not preco or not tempo:
+            continue
+        valor = re.fullmatch(r"R\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})", preco.get_text(strip=True))
+        if not valor:
+            continue
+        total = float(valor[1].replace(".", "").replace(",", "."))
+        try:
+            data = datetime.fromisoformat(str(tempo["datetime"]))
+        except ValueError:
+            continue
+        if not data.tzinfo or not math.isfinite(total) or total <= 0:
+            continue
+        reconhecidos += 1
+        if not agora - timedelta(hours=JANELA_HORAS) <= data <= agora or not corresponde(termo, nome):
+            continue
+        botao = card.select_one("[data-coupon]")
+        cupom = str(botao["data-coupon"]).strip() if botao else ""
+        candidatos[loja, codigo] = Candidato(loja, "Boletando", codigo, nome, total, url, data, cupom)
+    if not reconhecidos:
+        raise ValueError("Boletando: vitrine não reconhecida")
+    encerradas.update(fim)
+    return [v for k, v in candidatos.items() if ("Boletando", *k) not in fim]
+
+
 def fontes(destino):
+    if destino == "boletando":
+        return [("Boletando", destino)]
     if destino == "hardwarebarato":
         return [("Hardware Barato", destino)]
     consultas = []
@@ -365,6 +428,8 @@ def consultar(fonte, loja, termo, headers, filtro, *, paginas=None):
     encerradas = set()
     if fonte == "Hardware Barato":
         lote = hardwarebarato(termo, headers)
+    elif fonte == "Boletando":
+        lote = boletando(termo, headers, encerradas)
     elif fonte == "Zoom":
         lote = magalu(termo, headers)
     else:
@@ -377,7 +442,7 @@ def consultar(fonte, loja, termo, headers, filtro, *, paginas=None):
 
 def executar(args: list[str], headers: dict, radar_path: str | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m garimpo radar" if radar_path else "python -m garimpo descobrir")
-    parser.add_argument("loja", choices=["todas", "hardwarebarato", *PROMOBIT])
+    parser.add_argument("loja", choices=["todas", "hardwarebarato", "boletando", *PROMOBIT])
     parser.add_argument("termo")
     parser.add_argument("--gpu", help="modelo da placa, por exemplo RTX 5060 Ti")
     parser.add_argument("--vram", type=int, help="capacidade em GB; requer --gpu")
@@ -412,6 +477,8 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
         print("Zoom: data de atualização do preço não confirmada.")
     if opt.loja == "hardwarebarato":
         print("Hardware Barato: preços indiretos, sem data confirmada; apenas destinos de produto aceitos.")
+    elif opt.loja == "boletando":
+        print(f"Boletando: publicações de até {JANELA_HORAS} h.")
     elif opt.loja != "magalu":
         print(f"Promobit: publicações de até {JANELA_HORAS} h. Busca vazia não confirma falta de estoque.")
     grupos = agrupar(itens)
