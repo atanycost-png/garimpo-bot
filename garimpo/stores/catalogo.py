@@ -247,9 +247,14 @@ def _prazo_amazon(soup, asin, stock):
             or _vendedor_amazon(form)[0] == 'Vendedor não informado'
             or _vendedor_amazon(form) != _vendedor_amazon(soup)):
         return None
-    for campo in ('offerListingID', 'merchantID'):
+    for campo in ('ASIN', 'offerListingID', 'merchantID'):
         entradas = form.select(f'input[name="{campo}"]')
-        if len(entradas) != 1 or entradas[0].has_attr('disabled') or not entradas[0].get('value', '').strip():
+        if len(entradas) != 1:
+            return None
+        entrada = entradas[0]
+        if (entrada.has_attr('disabled') or entrada.find_parent('fieldset', disabled=True)
+                or entrada.get('form', 'addToCart') != 'addToCart'
+                or not entrada.get('value', '').strip()):
             return None
     for ident, nome in [('add-to-cart-button', 'submit.add-to-cart'), ('buy-now-button', 'submit.buy-now')]:
         botoes = form.select(f'input#{ident}[type="submit"][name="{nome}"]')

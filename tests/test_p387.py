@@ -31,6 +31,22 @@ class Comparadores(unittest.TestCase):
         self.assertEqual((item.preco, item.loja, item.codigo), (5073, 'ciapc', 'cms9d2q7943xdlg1ekfem3x5f'))
         self.assertIsNone(item.publicado)
 
+    def test_setup_disponibilidade_contraditoria(self):
+        card = self.card.format(data=self.agora.strftime('%d/%m/%Y às %H:%M'))
+        conflito = card.replace('</article>', '<p>Indisponível no momento</p></article>')
+        for html in (conflito, card + conflito, conflito + card):
+            with self.subTest(html=html):
+                self.assertEqual(self.consultar('SetupBarato', html), [])
+
+    def test_setup_conflito_nao_depende_da_ordem_nem_afeta_outra_loja(self):
+        card = self.card.format(data=self.agora.strftime('%d/%m/%Y às %H:%M'))
+        outro = card.replace('5.073', '4.000')
+        controle = card.replace('Cia PC', 'Loja B')
+        for html in (card + outro, outro + card, card + outro + card):
+            with self.subTest(html=html):
+                itens = self.consultar('SetupBarato', html + controle)
+                self.assertEqual([(i.loja, i.preco) for i in itens], [('lojab', 5073)])
+
     def test_setup_falha_fechada(self):
         for horas in (-26, 2):
             html = self.card.format(data=(self.agora + timedelta(hours=horas)).strftime('%d/%m/%Y às %H:%M'))

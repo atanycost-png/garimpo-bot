@@ -27,6 +27,16 @@ class EnvioAmazon(unittest.TestCase):
         session.get.return_value = Mock(status_code=200, text=html)
         return get_store('amazon').fetch_product(session, 'B0HPQDWN8D')
 
+    def test_campos_da_oferta_habilitados_no_mesmo_formulario(self):
+        for campo in ('ASIN', 'merchantID', 'offerListingID'):
+            nome = f'name="{campo}"'
+            for atributo in ('disabled', 'form="outro"'):
+                with self.subTest(campo=campo, atributo=atributo), self.assertRaises(ErroCatalogo):
+                    self.ler(PAGINA.replace(nome, f'{atributo} {nome}'))
+        with self.assertRaises(ErroCatalogo):
+            self.ler(PAGINA.replace('<input name="merchantID"', '<fieldset disabled><input name="merchantID"')
+                     .replace('value="loja">', 'value="loja"></fieldset>'))
+
     def test_alerta_com_prazo(self):
         oferta, = self.ler()
         self.assertEqual((oferta.seller, oferta.price_avista, oferta.price_parcelado),

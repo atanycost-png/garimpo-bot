@@ -37,6 +37,8 @@ def setupbarato(termo, headers):
     soup = pagina(SETUP + '/produtos', headers, termo)
     agora = datetime.now(ZoneInfo('America/Sao_Paulo'))
     itens = {}
+    indisponiveis = set()
+    conflitos = set()
     reconhecidos = 0
     for card in soup.select('article'):
         links = card.select('a[href^="/produto/"]')
@@ -48,9 +50,11 @@ def setupbarato(termo, headers):
         if not codigo or not titulo:
             continue
         linhas = [texto(p) for p in card.select('p')]
+        if 'Indisponível no momento' in linhas:
+            reconhecidos += 1
+            indisponiveis.add(codigo[1])
+            continue
         if 'Disponível no momento' not in linhas:
-            if 'Indisponível no momento' in linhas:
-                reconhecidos += 1
             continue
         lojas = card.select('.store-logo-tile[title]')
         precos = [valor(p) for p in linhas if MOEDA.fullmatch(p)]
@@ -68,10 +72,14 @@ def setupbarato(termo, headers):
         if not timedelta() <= agora - coleta <= timedelta(hours=24) or not corresponde(termo, titulo):
             continue
         # Coleta não é data de publicação. O link vai ao comparador, não ao checkout.
-        itens[loja, codigo[1]] = Candidato(loja, 'SetupBarato', codigo[1], titulo, float(precos[0]), SETUP + caminho)
+        chave = (loja, codigo[1])
+        if chave in itens and itens[chave].preco != float(precos[0]):
+            conflitos.add(chave)
+        itens[chave] = Candidato(loja, 'SetupBarato', codigo[1], titulo, float(precos[0]), SETUP + caminho)
     if not reconhecidos:
         raise ValueError('SetupBarato: nenhum cartão reconhecido')
-    return list(itens.values())
+    return [item for chave, item in itens.items()
+            if chave not in conflitos and item.codigo not in indisponiveis]
 
 
 def promotech(termo, headers, filtro):
