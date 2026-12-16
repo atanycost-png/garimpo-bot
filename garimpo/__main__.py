@@ -283,7 +283,7 @@ class Garimpo:
             if is_block(exc):
                 self._falhou("amazon", ErroCatalogo("página bloqueada no detalhe Amazon"))
             log.info("[%s] Amazon %s: detalhe não confirmado (%s); mantendo apenas a busca",
-                     p.key, alvo.code, status or type(exc).__name__)
+                     p.key, alvo.code, str(exc) if isinstance(exc, ErroCatalogo) else status or type(exc).__name__)
             return
         chave_item = (alvo.store, alvo.code)
         if not detalhes:
@@ -394,6 +394,10 @@ class Garimpo:
              else f"💳 {brl(o.price_parcelado)} parcelado  |  💸 {brl(o.price_avista)} à vista"),
             f"🏪 {html.escape(o.store)} — {vendedor}",
         ]
+        if o.envio_estimado:
+            linhas.append(f"🟡 Envio estimado {html.escape(o.envio_estimado)} (não é pronta entrega confirmada)")
+        if o.importacao:
+            linhas.append("🌎 A página indica tributos de importação incluídos.")
         if o.promo:
             linhas.append(f"⚡ Oferta: {html.escape(o.promo)}")
         if o.openbox:

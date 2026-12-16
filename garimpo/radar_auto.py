@@ -118,6 +118,7 @@ class Radar:
         if type(self.dias) is not int or not 1 <= self.dias <= 36500:
             raise SystemExit("radar.historico_dias: use um inteiro de 1 a 36500")
         self.ultima_limpeza = None
+        self.pausa_comparadores: dict[str, float] = {}
         self.pausa_promobit: dict[str, tuple[float, int]] = {}
         minutos = cfg.get("intervalo_minutos", 15)
         percentual = cfg.get("queda_minima_percentual", 3)
@@ -135,7 +136,7 @@ class Radar:
         for regra in self.buscas:
             if (not isinstance(regra, dict) or not isinstance(regra.get("termo"), str)
                     or not descoberta._normalizar(regra["termo"])
-                    or regra.get("loja", "todas") not in ("todas", "hardwarebarato", "boletando", *descoberta.PROMOBIT)
+                    or regra.get("loja", "todas") not in ("todas", "hardwarebarato", "boletando", "promotech", "setupbarato", *descoberta.PROMOBIT)
                     or not isinstance(regra.get("hardwarebarato", False), bool)
                     or set(regra) - {"termo", "loja", "gpu", "vram_gb", "hardwarebarato",
                                      "incluir", "excluir", "fontes", "alvo", "teto", "cpu", "ram"}):
@@ -186,11 +187,15 @@ class Radar:
                 fonte, loja = chave_consulta[:2]
                 if fonte == "Promobit" and time.monotonic() < self.pausa_promobit.get(loja, (0, 0))[0]:
                     continue
+                if time.monotonic() < self.pausa_comparadores.get(fonte, 0):
+                    continue
                 chave = json.dumps(chave_consulta)
                 try:
                     itens, fim = descoberta.consultar(fonte, loja, termo, self.headers, filtro, paginas=paginas)
                 except (ValueError, requests.RequestException) as exc:
                     status = getattr(getattr(exc, "response", None), "status_code", None)
+                    if fonte in ('Promotech', 'SetupBarato') and status in (403, 429, 503):
+                        self.pausa_comparadores[fonte] = time.monotonic() + 1800
                     registrar_saude(db, chave, erro=f"HTTP {status}" if status else type(exc).__name__)
                     log.warning("Radar %s/%s: consulta falhou (%s)", fonte, loja, type(exc).__name__)
                     continue

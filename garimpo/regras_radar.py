@@ -7,7 +7,10 @@ from .models import Product
 from .hardware import cpu_matches, cpu_slug, ram_matches
 
 
-FONTES = {"boletando": "Boletando", "zoom": "Zoom", "promobit": "Promobit", "hardwarebarato": "Hardware Barato"}
+FONTES = {
+    "promotech": "Promotech", "setupbarato": "SetupBarato", "boletando": "Boletando",
+    "zoom": "Zoom", "promobit": "Promobit", "hardwarebarato": "Hardware Barato",
+}
 
 
 def derivar(produto, cfg, alertar_teto):
@@ -96,6 +99,9 @@ def consultas(buscas):
         fontes = [FONTES[f] for f in regra.get("fontes", [])]
         lotes = [(f, l, termo) for f, l in descoberta.fontes(regra.get("loja", "todas"))
                  if not fontes or f in fontes]
+        for opcional in ("Promotech", "SetupBarato"):
+            if opcional in fontes:
+                lotes.append((opcional, opcional.lower(), termo))
         if "Boletando" in fontes:
             lotes.append(("Boletando", "boletando", termo))
         if regra.get("hardwarebarato") or "Hardware Barato" in fontes:

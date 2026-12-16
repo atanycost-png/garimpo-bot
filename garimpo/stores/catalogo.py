@@ -234,6 +234,39 @@ def _cartao_amazon(soup, avista):
     return float(total)
 
 
+def _prazo_amazon(soup, asin, stock):
+    prazo = re.fullmatch(r'estimativa de envio (de ([1-9][0-9]?) a ([1-9][0-9]?) dias)', stock)
+    if not prazo or int(prazo[2]) > int(prazo[3]):
+        return None
+    forms = soup.select('form#addToCart')
+    if len(forms) != 1 or len(soup.select('#availability')) != 1:
+        return None
+    form = forms[0]
+    if (len(soup.select('input#ASIN')) != 1 or form.select_one('input[name="ASIN"]') is not asin
+            or len(form.select('input[name="ASIN"]')) != 1 or not form.select_one('#availability')
+            or _vendedor_amazon(form)[0] == 'Vendedor não informado'
+            or _vendedor_amazon(form) != _vendedor_amazon(soup)):
+        return None
+    for campo in ('offerListingID', 'merchantID'):
+        entradas = form.select(f'input[name="{campo}"]')
+        if len(entradas) != 1 or entradas[0].has_attr('disabled') or not entradas[0].get('value', '').strip():
+            return None
+    for ident, nome in [('add-to-cart-button', 'submit.add-to-cart'), ('buy-now-button', 'submit.buy-now')]:
+        botoes = form.select(f'input#{ident}[type="submit"][name="{nome}"]')
+        if len(botoes) != 1 or botoes[0].get('form', 'addToCart') != 'addToCart':
+            continue
+        for tag in (botoes[0], *botoes[0].parents):
+            classes = set(tag.get('class', []))
+            if (tag.has_attr('disabled') or tag.has_attr('hidden') or tag.has_attr('inert')
+                    or any(tag.get(k, '').lower() == 'true' for k in ('aria-disabled', 'aria-hidden'))
+                    or classes.intersection({'a-button-disabled', 'aok-hidden', 'a-hidden', 'a-disabled'})
+                    or re.search(r'display\s*:\s*none|visibility\s*:\s*hidden', tag.get('style', ''), re.I)):
+                break
+        else:
+            return prazo[1]
+    return None
+
+
 class Amazon(Catalogo):
     def fetch_product(self, session, code):
         if not re.fullmatch(r"[A-Z0-9]{10}", str(code)):
@@ -249,10 +282,19 @@ class Amazon(Catalogo):
         stock = text(soup.select_one("#availability")).lower()
         if re.search(r"indisponível|fora de estoque|esgotado", stock):
             return []
-        price = soup.select_one("#corePriceDisplay_desktop_feature_div .priceToPay, "
-                                "#corePrice_feature_div .priceToPay")
-        if not re.search(r"\bem estoque\b", stock) or not price:
-            raise ErroCatalogo("Amazon: preço ou estoque não confirmado")
+        prices = soup.select("#corePriceDisplay_desktop_feature_div .priceToPay, "
+                             "#corePrice_feature_div .priceToPay")
+        prazo = None
+        if stock.startswith("estimativa de envio"):
+            prazo = _prazo_amazon(soup, asin, stock)
+            if not prazo:
+                raise ErroCatalogo("Amazon: envio estimado, compra não confirmada")
+        elif not re.search(r"\bem estoque\b", stock):
+            raise ErroCatalogo("Amazon: estoque não confirmado")
+        if not prices or (prazo and len(prices) != 1):
+            raise ErroCatalogo("Amazon: preço principal ausente ou ambíguo")
+        price = prices[0]
+        aviso = text(soup.select_one('form#addToCart #availabilityInsideBuyBox_feature_div')).casefold()
         inteiro = price.select_one(".a-price-whole")
         fracao = price.select_one(".a-price-fraction")
         total = money(price.select_one(".a-offscreen"))
@@ -266,4 +308,5 @@ class Amazon(Catalogo):
         cartao = _cartao_amazon(soup, total)
         return [Offer(self.key, code, name, url, vendedor, oficial,
                       total, cartao or total, True, so_pix=cartao is None,
+                      envio_estimado=prazo, importacao='tributos de importação estão incluídos' in aviso,
                       openbox=bool(re.search(r"open[ -]?box|recondicionado|usado\b|vitrine", name, re.I)))]

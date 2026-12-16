@@ -21,6 +21,9 @@ class Offer:
     openbox: bool = False   # produto aberto / vitrine
     so_pix: bool = False    # a loja só informa o preço no PIX (price_parcelado = price_avista)
 
+    envio_estimado: str | None = None
+    importacao: bool = False
+
     @property
     def preco_ref(self) -> float:
         """Preço usado para ordenar e comparar alertas do mesmo item."""
@@ -149,7 +152,10 @@ class Product:
         seller = offer.seller.lower()
         if any(b.lower() in seller for b in self.vendedores_bloqueados):
             return False
-        name = offer.name
+        return self.matches_title(offer.name)
+
+    def matches_title(self, name: str) -> bool:
+        """Somente filtros de título; não confirma estoque, vendedor ou preço."""
         if self.ram and not ram_matches(name, self.ram):
             return False
         if self.cpu and not cpu_matches(name, self.cpu):

@@ -410,6 +410,8 @@ def boletando(termo, headers, encerradas):
 
 
 def fontes(destino):
+    if destino in ("promotech", "setupbarato"):
+        return [("Promotech" if destino == "promotech" else "SetupBarato", destino)]
     if destino == "boletando":
         return [("Boletando", destino)]
     if destino == "hardwarebarato":
@@ -428,6 +430,12 @@ def consultar(fonte, loja, termo, headers, filtro, *, paginas=None):
     encerradas = set()
     if fonte == "Hardware Barato":
         lote = hardwarebarato(termo, headers)
+    elif fonte == "Promotech":
+        from .comparadores import promotech
+        lote = promotech(termo, headers, filtro)
+    elif fonte == "SetupBarato":
+        from .comparadores import setupbarato
+        lote = setupbarato(termo, headers)
     elif fonte == "Boletando":
         lote = boletando(termo, headers, encerradas)
     elif fonte == "Zoom":
@@ -442,7 +450,7 @@ def consultar(fonte, loja, termo, headers, filtro, *, paginas=None):
 
 def executar(args: list[str], headers: dict, radar_path: str | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m garimpo radar" if radar_path else "python -m garimpo descobrir")
-    parser.add_argument("loja", choices=["todas", "hardwarebarato", "boletando", *PROMOBIT])
+    parser.add_argument("loja", choices=["todas", "hardwarebarato", "boletando", "promotech", "setupbarato", *PROMOBIT])
     parser.add_argument("termo")
     parser.add_argument("--gpu", help="modelo da placa, por exemplo RTX 5060 Ti")
     parser.add_argument("--vram", type=int, help="capacidade em GB; requer --gpu")
@@ -477,6 +485,8 @@ def executar(args: list[str], headers: dict, radar_path: str | None = None) -> N
         print("Zoom: data de atualização do preço não confirmada.")
     if opt.loja == "hardwarebarato":
         print("Hardware Barato: preços indiretos, sem data confirmada; apenas destinos de produto aceitos.")
+    elif opt.loja in ("promotech", "setupbarato"):
+        print("Comparador: preço anunciado, não é confirmação de parcelamento ou estoque.")
     elif opt.loja == "boletando":
         print(f"Boletando: publicações de até {JANELA_HORAS} h.")
     elif opt.loja != "magalu":

@@ -26,6 +26,10 @@ class AmazonProduto(unittest.TestCase):
         self.assertEqual((o.price_avista, o.price_parcelado, o.so_pix), (407.55, 429, False))
         self.assertEqual((o.seller, o.official), ('INTERCOMP', False))
 
+    def test_envio_estimado_nao_confirma_estoque(self):
+        with self.assertRaisesRegex(ErroCatalogo, 'envio estimado'):
+            self.oferta(estoque='Estimativa de envio de 6 a 7 dias')
+
     def test_oficial_e_ambiguo(self):
         o, = self.oferta(vendedor='Amazon.com.br')
         self.assertEqual((o.seller, o.official), ('Amazon.com.br', True))
