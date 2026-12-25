@@ -13,11 +13,14 @@ class Janela(unittest.TestCase):
         produto = Product(CHAVE, **cfg)
         regra = derivar(produto, radar, True)
         self.assertIsNone(produto.teto_parcelado)
-        self.assertEqual(regra['teto'], 1500)
+        self.assertIsNone(produto.teto_avista)
+        self.assertNotIn('teto', regra)
         base = 'Ar-condicionado de janela 10.000 BTUs 127V'
-        for nome in [base, 'Ar Condicionado Janela 10000BTU/h 220 V', 'Ar Condicionado Janela 10 mil BTUs 110V']:
+        for nome in [base, 'Ar Condicionado Janela 10000BTU/h 127 V', 'Ar Condicionado Janela 10 mil BTUs 127 Volts']:
             self.assertTrue(produto.matches_title(nome) and aceita(regra, nome), nome)
-        for nome in [base.replace('10.000', '12.000'), base.replace('10.000', '110000'),
+        for nome in [base.replace('127V', '220 V'), base.replace('127V', '110V'),
+                     base + ' / 220 Volts', base.replace('127V', '127/220V'),
+                     base.replace('10.000', '12.000'), base.replace('10.000', '110000'),
                      base.replace('janela', 'split'), base.replace('127V', ''), 'Kit para ' + base,
                      base + ' portátil', base + ' 220V', 'Controle remoto para ' + base,
                      base + ' usado', 'Suporte para ' + base, base + ' 9000 BTUs']:
