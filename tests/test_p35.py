@@ -51,6 +51,10 @@ class Resiliencia(unittest.TestCase):
             g.rodada()
             row, = g.db.saude()
             self.assertEqual((row['estado'], row['consecutivas']), ('ok', 0))
+            self.assertIn(('amazon', ausente.code), g.db.alerted_items('ssd'))
+            g._rearmar_sumidos(self.p, [])
+            self.assertIn(('amazon', ausente.code), g.db.alerted_items('ssd'))
+            g._rearmar_sumidos(self.p, [])
             self.assertNotIn(('amazon', ausente.code), g.db.alerted_items('ssd'))
 
     def test_bloqueio_parcial_respeita_pausa(self, sleep):

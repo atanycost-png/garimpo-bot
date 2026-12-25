@@ -276,10 +276,22 @@ class Garimpo:
         if agora < float(self.db.get_meta(chave) or 0):
             return
         self.db.set_meta(chave, str(agora + 900))
+        historico = 'amazon_inconclusivo:' + p.key
+        anterior, n = json.loads(self.db.get_meta(historico) or '[null, 0]')
+        if anterior != alvo.code:
+            n = 0
+        if n >= 2:
+            alternativa = min((o for o in vistos.values() if o.store == 'amazon' and o.code != alvo.code),
+                              key=lambda o: (o.price_avista, o.code), default=None)
+            if alternativa:
+                alvo, n = alternativa, 0
+        self.db.set_meta(historico, '[null, 0]')
         try:
             detalhes = get_store("amazon").fetch_product(self.session, alvo.code)
         except (ErroCatalogo, requests.RequestException) as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
+            if isinstance(exc, ErroCatalogo) and not is_block(exc):
+                self.db.set_meta(historico, json.dumps([alvo.code, n + 1]))
             if is_block(exc):
                 self._falhou("amazon", ErroCatalogo("página bloqueada no detalhe Amazon"))
             log.info("[%s] Amazon %s: detalhe não confirmado (%s); mantendo apenas a busca",
@@ -328,6 +340,9 @@ class Garimpo:
     def rodada(self) -> None:
         for p in self.produtos:
             ofertas = self.coletar(p)
+            faltantes = (set(p.buscas) | set(p.codigos)) - self.lojas_ok
+            if faltantes:
+                log.info('[%s] cobertura incompleta: %s', p.key, ', '.join(sorted(faltantes)))
             self._rearmar_sumidos(p, ofertas)
             if not ofertas:
                 log.info("[%s] nenhuma oferta encontrada", p.key)
@@ -375,12 +390,21 @@ class Garimpo:
         self.talvez_resumo()
 
     def _rearmar_sumidos(self, p: Product, ofertas: list[Offer]) -> None:
-        """Itens que já geraram alerta e sumiram (esgotaram) numa loja que respondeu
-        normalmente voltam a poder alertar quando reaparecerem."""
+        """Conte só ausências em coletas completas; qualquer presença zera a série."""
+        chave = 'ausencias:' + p.key
+        anterior = self.db.get_meta(chave)
+        contagens = json.loads(anterior or '{}')
         presentes = {(o.store, o.code) for o in ofertas}
+        novas = {}
         for loja, codigo in self.db.alerted_items(p.key) - presentes:
-            if loja in self.lojas_ok:
+            item = json.dumps([loja, codigo])
+            n = contagens.get(item, 0) + int(loja in self.lojas_ok)
+            if n >= 3:
                 self.db.clear_alerts(p.key, loja, codigo)
+            elif n:
+                novas[item] = n
+        if novas != contagens:
+            self.db.set_meta(chave, json.dumps(novas))
 
     def _mensagem(self, p: Product, o: Offer, nivel: str, recorde: bool, lim: Limits) -> str:
         titulo = "🔥 <b>PREÇO ALVO</b>" if nivel == "alvo" else "✅ <b>Abaixo do teto</b>"

@@ -905,8 +905,14 @@ class TestRevisao(unittest.TestCase):
         self.vitrine = [oferta("a", 4900)]
         self.g.rodada()
         self.assertEqual(len(self.enviadas), 1)
-        self.vitrine = []                      # esgotou (loja respondeu normal)
-        self.g.rodada()
+        for n in (1, 2, 3):
+            self.vitrine = []
+            for _ in range(n):
+                self.g.rodada()
+            if n < 3:
+                self.vitrine = [oferta("a", 4900)]
+                self.g.rodada()
+                self.assertEqual(len(self.enviadas), 1)
         self.vitrine = [oferta("a", 4900)]     # voltou pelo mesmo preço
         self.g.rodada()
         self.assertEqual(len(self.enviadas), 2)

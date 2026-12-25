@@ -34,7 +34,7 @@ def contar_diretas(g, tg):
     return tg.call_count - inicio - sum(totais.values()), totais['saude'], totais['resumo']
 
 
-def main():
+def main(extra=None, relatorio=None):
     for var in ('TELEGRAM_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_RADAR_CHAT_ID'):
         os.environ[var] = ''
     original = Path(os.environ['CONFIG'])
@@ -51,6 +51,10 @@ def main():
         if item.get('cpu') and 'hardwarebarato' not in fontes:
             fontes.append('hardwarebarato')
 
+    if extra:
+        assert not dados['produtos'].keys() & extra.keys()
+        dados['produtos'].update(extra)
+
     with tempfile.TemporaryDirectory() as pasta, patch.object(Telegram, 'send', return_value=True) as tg, \
             patch('requests.Session.post', side_effect=AssertionError('POST desativado')) as post:
         cfg = Path(pasta) / 'ensaio.yaml'
@@ -58,7 +62,8 @@ def main():
         cfg.write_text(yaml.safe_dump(dados, allow_unicode=True, sort_keys=False))
         g = Garimpo(str(cfg), banco)
         db = g.db.conn
-        assert [(p.key,p.manual_limits,p.auto) for p in antigos] == [(p.key,p.manual_limits,p.auto) for p in g.produtos]
+        assert [(p.key,p.manual_limits,p.auto) for p in antigos] == [(p.key,p.manual_limits,p.auto) for p in g.produtos[:len(antigos)]]
+        assert len(g.produtos) == len(antigos) + len(extra or {})
         assert g.radar.ativo and not g.radar.cfg.get('avisar_primeira_rodada')
         diretas = {(p.key, loja) for p in g.produtos for loja in p.buscas}
         radar = consultas(g.radar.buscas)
@@ -91,6 +96,8 @@ def main():
         tg.assert_not_called()
         post.assert_not_called()
         assert antes == historico(), 'Radar alterou observações diretas'
+        if relatorio:
+            relatorio(g)
         g.session.close()
         db.close()
         with closing(sqlite3.connect(banco)) as con:
